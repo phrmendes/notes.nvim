@@ -138,21 +138,78 @@ end
 
 T["edit"] = new_set()
 
-T["edit"]["opens an existing file without prompting on stale swap"] = function()
-  local temp_dir = vim.fn.tempname()
-  vim.fn.mkdir(temp_dir, "p")
-  local file_path = vim.fs.joinpath(temp_dir, "note.md")
-  vim.fn.writefile({ "# Hello" }, file_path)
+T["edit"]["preserves a real swap and recoverable changes after cancellation"] = function()
+  local root = test_utils.temp_dir()
+  local file = vim.fs.joinpath(root, "note.md")
+  local marker = vim.fs.joinpath(root, "swap-path")
+  local result_file = vim.fs.joinpath(root, "result.json")
+  local recovered = vim.fs.joinpath(root, "recovered")
+  local writer_script = vim.fs.joinpath(root, "writer.lua")
+  local opener_script = vim.fs.joinpath(root, "opener.lua")
+  vim.fn.writefile({ "original" }, file)
+  vim.fn.writefile({
+    "vim.o.directory = " .. vim.inspect(root),
+    "vim.cmd.edit(" .. vim.inspect(file) .. ")",
+    [[vim.api.nvim_buf_set_lines(0, 0, -1, false, { "unsaved changes" })]],
+    [[vim.cmd("preserve")]],
+    "vim.fn.writefile({ vim.fn.swapname(0) }, " .. vim.inspect(marker) .. ")",
+    [[vim.wait(60000, function() return false end, 50)]],
+  }, writer_script)
+  vim.fn.writefile({
+    "vim.o.directory = " .. vim.inspect(root),
+    [[local seen = false]],
+    [[vim.api.nvim_create_autocmd("SwapExists", { callback = function() seen = true; vim.v.swapchoice = "q" end })]],
+    "local err = require('notes.utils').edit(" .. vim.inspect(file) .. ")",
+    "vim.fn.writefile({ vim.json.encode({ seen = seen, error = err or vim.NIL }) }, " .. vim.inspect(result_file) .. ")",
+    [[vim.cmd("qa!")]],
+  }, opener_script)
 
-  local swap_path = vim.fs.joinpath(temp_dir, ".note.md.swp")
-  vim.fn.writefile({ "stale swap content" }, swap_path)
-  local old_time = vim.uv.now() - 3600 * 1000
-  vim.uv.fs_utime(swap_path, old_time, old_time)
+  local writer = vim.system({ vim.v.progpath, "--headless", "--noplugin", "-u", "NONE", "-c", "luafile " .. vim.fn.fnameescape(writer_script) }, { text = true })
+  local ok, result = xpcall(function()
+    if not vim.wait(5000, function() return vim.uv.fs_stat(marker) ~= nil end, 10) then
+      local failed = writer:wait(100)
+      error("swap writer did not start: " .. failed.stderr)
+    end
+    local swap = vim.fn.readfile(marker)[1]
+    assert(swap and swap ~= "" and vim.uv.fs_stat(swap), "swap file was not created")
+    writer:kill(9)
+    writer:wait(5000)
 
-  utils.edit(file_path)
+    local opened = vim.system({ vim.v.progpath, "--headless", "--noplugin", "-u", "scripts/init.lua", "-c", "luafile " .. vim.fn.fnameescape(opener_script) }, { text = true }):wait(5000)
+    assert(opened.code == 0, opened.stderr)
+    local status = vim.json.decode(vim.fn.readfile(result_file)[1])
+    eq(status.seen, true)
+    eq(vim.fn.readfile(file), { "original" })
+    assert(vim.uv.fs_stat(swap), "swap disappeared after cancellation")
 
-  eq(vim.api.nvim_buf_get_name(0), file_path)
-  eq(vim.api.nvim_buf_get_lines(0, 0, 1, false)[1], "# Hello")
+    local recovery = vim
+      .system({
+        vim.v.progpath,
+        "--headless",
+        "--noplugin",
+        "-u",
+        "NONE",
+        "--cmd",
+        "let &directory = " .. vim.fn.string(root),
+        "-r",
+        file,
+        "-c",
+        "lua vim.fn.writefile(vim.api.nvim_buf_get_lines(0, 0, -1, false), " .. vim.inspect(recovered) .. ")",
+        "-c",
+        "qa!",
+      }, { cwd = root, text = true })
+      :wait(5000)
+    assert(recovery.code == 0, recovery.stderr)
+    return vim.fn.readfile(recovered)
+  end, debug.traceback)
+  if not ok then
+    pcall(writer.kill, writer, 9)
+    writer:wait(5000)
+  end
+  vim.fn.delete(root, "rf")
+
+  assert(ok, result)
+  eq(result, { "unsaved changes" })
 end
 
 T["edit"]["opens paths with percent and hash characters"] = function()

@@ -176,6 +176,7 @@ function utils.mock_mini_pick(child)
       start = function(opts)
         _G.captured_start_name = opts.source.name
         _G.captured_start_items = opts.source.items
+        _G.captured_choose = opts.source.choose
       end,
       builtin = {
         grep_live = function(opts, source_opts)

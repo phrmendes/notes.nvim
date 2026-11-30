@@ -23,7 +23,7 @@ mini.files = function(items, dir, on_choice)
       name = "Notes",
       cwd = dir,
       choose = function(item)
-        vim.api.nvim_win_call(win, function() on_choice(item) end)
+        if vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_call(win, function() on_choice(item) end) end
       end,
       show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
     },
@@ -52,7 +52,7 @@ mini.grep = function(dir, glob, on_choice)
       choose = function(item)
         local choice = grep_choice(item, dir)
 
-        if choice then vim.api.nvim_win_call(win, function() on_choice(choice) end) end
+        if choice and vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_call(win, function() on_choice(choice) end) end
       end,
       show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
     },

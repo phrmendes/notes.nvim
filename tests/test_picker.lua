@@ -443,7 +443,8 @@ T["on_choice"]["rejects invalid structured line numbers"] = function()
   eq(result.results, { true, true, true, true, true })
 end
 
-T["mini backend"] = new_set()
+local mini_cases = new_set() ---@type table<string, fun()>
+T["mini backend"] = mini_cases
 
 T["mini backend"]["excludes hidden notes from file choices"] = function()
   local dir = utils.temp_dir()
@@ -454,6 +455,33 @@ T["mini backend"]["excludes hidden notes from file choices"] = function()
 
   eq(child.lua_get("_G.captured_start_items"), { "visible.md" })
 end
+
+vim.iter({ "files", "grep" }):each(function(mode)
+  mini_cases["ignores " .. mode .. " choices after the original window closes"] = function()
+    local dir = utils.temp_dir()
+    utils.create_note_files(child, dir, { ["note.md"] = "needle" })
+    utils.mock_mini_pick(child)
+    utils.setup(child, dir, "mini")
+    ---@type {ok: boolean, other: string}
+    local result = child.lua(
+      [[
+      local dir, mode = ...
+      local original = vim.api.nvim_get_current_win()
+      local picker = require("notes.picker")
+      if mode == "files" then picker.files(dir) else picker.grep(dir) end
+      vim.cmd("vnew")
+      local other = vim.api.nvim_get_current_win()
+      vim.api.nvim_win_close(original, true)
+      local choice = mode == "files" and "note.md" or ("note.md" .. string.char(0) .. "1" .. string.char(0) .. "1" .. string.char(0) .. "needle")
+      local ok = pcall(_G.captured_choose, choice)
+      return { ok = ok, other = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other)) }
+    ]],
+      { dir, mode }
+    )
+
+    eq(result, { ok = true, other = "" })
+  end
+end)
 
 T["mini backend"]["live grep excludes hidden notes with real ripgrep"] = function()
   local root = utils.temp_dir()

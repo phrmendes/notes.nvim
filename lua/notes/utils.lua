@@ -173,19 +173,9 @@ utils.mkdirp = function(path)
   return true
 end
 
---- Open a file in the current buffer
----
---- Handles two common cases that would otherwise prompt the user:
----
---- 1. A stale `.swp` file from a previous Neovim session (E13: "File
----    exists and is not a new version"). This happens when the file
----    was modified externally between sessions — the plugin writes
----    files via `fs_open` after the user has typed the title, which
----    makes any swap file from a prior crash definitively stale.
----
---- 2. The file is already loaded in another buffer (W13: "File has
----    changed since editing started"). In that case we switch to the
----    existing buffer and trigger a reload check.
+--- Open a file in the current buffer.
+--- Neovim handles swap recovery and cancellation. For a loaded buffer,
+--- switch to it and check for external changes.
 ---
 ---@param path string|nil File path to open, or nil to do nothing.
 ---@param lnum integer|nil Line number to position the cursor at
