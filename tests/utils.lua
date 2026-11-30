@@ -2,12 +2,13 @@ local test = require("mini.test")
 local eq = test.expect.equality
 
 local utils = {}
-local temp_dirs = {}
+local temp_dirs = {} ---@type string[]
 
 --- Replace a table field for a test.
+---@generic T
 ---@param t table
----@param k any
----@param v any
+---@param k string
+---@param v T|nil
 utils.patch = function(t, k, v) rawset(t, k, v) end
 
 --- Create a temporary directory for a test.
@@ -27,16 +28,6 @@ utils.patterns = {
 }
 
 utils.mock = {}
-
---- Create a temporary directory for tests
----@param child MiniTest.child
----@return string temp_dir
-utils.create_temp_dir = function(child)
-  local temp_dir = vim.fn.tempname()
-  table.insert(temp_dirs, temp_dir)
-  child.lua(string.format("vim.fn.mkdir(%q, 'p')", temp_dir))
-  return temp_dir
-end
 
 --- Assert that a file exists
 ---@param child MiniTest.child
@@ -65,26 +56,16 @@ end
 
 --- Creates a child Neovim process with a test set pre-configured
 --- with restart, cleanup, and stop hooks.
----@return table child The child Neovim process
----@return table T The test set with hooks configured
+---@return MiniTest.child child The child Neovim process
+---@return NotesTestSet T The test set with hooks configured
 utils.new_child_set = function()
   local child = test.new_child_neovim()
+  ---@type NotesTestSet
   local T = test.new_set({
     hooks = {
-      pre_case = function()
-        child.restart({ "-u", "scripts/init.lua" })
-        child.lua([[
-          package.loaded.helpers = {
-            get_dictionary_words = function() return {} end,
-            add_word_to_dictionary = function(_, word) return { word } end,
-          }
-        ]])
-      end,
+      pre_case = function() child.restart({ "-u", "scripts/init.lua" }) end,
       post_case = function()
-        for _, dir in ipairs(temp_dirs) do
-          vim.fn.delete(dir, "rf")
-        end
-
+        vim.iter(temp_dirs):each(function(dir) vim.fn.delete(dir, "rf") end)
         temp_dirs = {}
       end,
       post_once = function() child.stop() end,
@@ -128,7 +109,7 @@ function utils.mock.input(child, response) utils.mock.sequential_input(child, { 
 ---@param child MiniTest.child
 ---@param responses string[]
 function utils.mock.sequential_input(child, responses)
-  local quoted = vim.iter(responses):map(function(r) return string.format("%q", r) end):totable()
+  local quoted = vim.iter(responses):map(function(response) return string.format("%q", response) end):totable()
 
   child.lua(string.format(
     [[
@@ -163,7 +144,6 @@ function utils.mock.cmd(child)
   child.lua([[
     _G.mocked_cmds = {}
     vim.api.nvim_cmd = function(cmd) table.insert(_G.mocked_cmds, { cmd = cmd.cmd, args = cmd.args, magic = cmd.magic }) end
-    -- Any leftover string command is a test failure; capture it too.
     vim.cmd = function(cmd) table.insert(_G.mocked_cmds, { cmd = ":" .. tostring(cmd) }) end
   ]])
 end
@@ -212,16 +192,22 @@ end
 --- Glob journal entries in the child process
 ---@param child MiniTest.child
 ---@param temp_dir string
----@return table
+---@return string[]
 utils.journal_glob = function(child, temp_dir)
   local pattern = vim.fs.joinpath(temp_dir, "journal")
-  return child.lua_get(string.format("vim.fn.glob(%q .. '/*.md', 0, 1)", pattern))
+  local files = child.lua_get(string.format("vim.fn.glob(%q .. '/*.md', 0, 1)", pattern)) ---@type string[]
+  assert(vim.islist(files) and vim.iter(files):all(function(file) return type(file) == "string" end))
+  return files
 end
 
 --- List Markdown files in the child process.
 ---@param child MiniTest.child
 ---@param dir string
 ---@return string[]
-utils.glob_md = function(child, dir) return child.lua_get(string.format("vim.fn.glob(%q, 0, 1)", vim.fs.joinpath(dir, "*.md"))) end
+utils.glob_md = function(child, dir)
+  local files = child.lua_get(string.format("vim.fn.glob(%q, 0, 1)", vim.fs.joinpath(dir, "*.md"))) ---@type string[]
+  assert(vim.islist(files) and vim.iter(files):all(function(file) return type(file) == "string" end))
+  return files
+end
 
 return utils

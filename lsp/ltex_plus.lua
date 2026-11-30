@@ -15,12 +15,11 @@
 ---@field config LtexClientConfig
 
 ---@class LtexPersistSpec
----@field setting string Settings key (e.g. "dictionary")
+---@field setting LtexCategory Settings key (e.g. "dictionary")
 ---@field arg_key string Command argument key (e.g. "words")
 ---@field msg string Notification message format (receives lang and joined items)
 
 local ltex_data = require("notes.lsp.utils")
-local ltex_path = vim.fs.joinpath(vim.fn.stdpath("data"), "ltex")
 local marker = " [*]"
 
 ---@type table<string, LtexPersistSpec>
@@ -37,72 +36,6 @@ local specs = {
 ---@private
 local function notify(msg, lang, items) vim.notify(string.format(msg, lang, table.concat(items, ", ")), vim.log.levels.INFO) end
 
---- Write a category's full data to a JSON file.
----@param name string Category name
----@param data table<string, string[]> Map of language to items
----@return string|nil error Write error, or nil on success.
----@private
-local function write(name, data)
-  local ok, encoded = pcall(vim.json.encode, data)
-  if not ok then return tostring(encoded) end
-
-  local directory, err, code = vim.uv.fs_stat(ltex_path)
-  if err ~= nil and code ~= "ENOENT" then return err end
-  if not directory then
-    local result
-    ok, result = pcall(vim.fn.mkdir, ltex_path, "p")
-    if not ok then return tostring(result) end
-    if result ~= 1 and not vim.uv.fs_stat(ltex_path) then return "could not create " .. ltex_path end
-  end
-
-  local path = vim.fs.joinpath(ltex_path, name .. ".json")
-  local link
-  link, err, code = vim.uv.fs_lstat(path)
-  if err ~= nil and code ~= "ENOENT" then return err end
-  if link and link.type == "link" then
-    local resolved
-    resolved, err = vim.uv.fs_realpath(path)
-    if err ~= nil then return err end
-    if not resolved then return "Could not resolve LTeX data path" end
-    path = resolved
-  end
-
-  local stat
-  stat, err, code = vim.uv.fs_stat(path)
-  if err ~= nil and code ~= "ENOENT" then return err end
-
-  local fd, temporary = vim.uv.fs_mkstemp(vim.fs.joinpath(vim.fs.dirname(path), ".ltex-XXXXXX"))
-  if not fd then return temporary or "could not create temporary file" end
-
-  local failure
-  if stat then
-    local changed
-    changed, err = vim.uv.fs_fchmod(fd, stat.mode % 512)
-    if not changed then failure = err or "could not set temporary file permissions" end
-  end
-
-  local content, written = encoded .. "\n", nil
-  if failure == nil then
-    written, err = vim.uv.fs_write(fd, content, 0)
-    failure = err
-  end
-
-  local closed, close_err = vim.uv.fs_close(fd)
-  if failure == nil and not closed then failure = close_err or "could not close temporary file" end
-  if failure == nil and written ~= #content then failure = "incomplete write" end
-
-  if failure == nil then
-    local renamed
-    renamed, err = vim.uv.fs_rename(temporary, path)
-    if not renamed then failure = err or "could not replace destination file" end
-  end
-  if failure ~= nil then
-    local _, cleanup_err, cleanup_code = vim.uv.fs_unlink(temporary)
-    if cleanup_err ~= nil and cleanup_code ~= "ENOENT" then vim.lsp.log.warn("[notes] temporary file cleanup failed: " .. cleanup_err) end
-    return failure
-  end
-end
-
 --- Reload ltex settings after a change. Strips `languages` and `notes_languages` from
 --- the payload so ltex never sees the picker list — preventing it from skipping the
 --- document check when the current `language` is a member of `languages`.
@@ -110,9 +43,10 @@ end
 ---@param settings LtexSettings Settings to send.
 ---@private
 local function reload_settings(client, settings)
-  local payload = vim.tbl_extend("force", {}, settings)
+  local payload = vim.tbl_extend("force", {}, settings) ---@type NotesJsonObject
   payload.languages = nil
   payload.notes_languages = nil
+
   client:notify("workspace/didChangeConfiguration", { settings = payload })
 end
 
@@ -124,6 +58,7 @@ end
 local function get_settings(client)
   local settings = client.config.settings and client.config.settings.ltex
   if type(settings) ~= "table" then return nil, "Invalid LTeX settings" end
+
   return settings
 end
 
@@ -147,8 +82,11 @@ end
 ---@param bufnr integer Buffer that requested the picker.
 ---@private
 local function pick_language(client, settings, bufnr)
-  local cfg = package.loaded["notes.config"]
-  local langs = (cfg and #cfg.ltex_languages > 0) and cfg.ltex_languages or settings.notes_languages or settings.languages or {}
+  local langs = settings.notes_languages or settings.languages or {}
+  if type(package.loaded["notes.config"]) == "table" then
+    local cfg = require("notes.config")
+    if #cfg.ltex_languages > 0 then langs = cfg.ltex_languages end
+  end
 
   if #langs == 0 then
     vim.notify("ltex: no languages configured for picker", vim.log.levels.WARN)
@@ -157,8 +95,10 @@ local function pick_language(client, settings, bufnr)
 
   local items = vim.iter(langs):map(function(lang) return lang == settings.language and lang .. marker or lang end):totable()
 
-  vim.ui.select(items, { prompt = "Language" }, function(choice)
+  ---@param choice string|nil
+  local function on_choice(choice)
     if not choice then return end
+
     if not vim.api.nvim_buf_is_valid(bufnr) or not vim.lsp.buf_is_attached(bufnr, client.id) then
       vim.notify("ltex-ls-plus not attached to this buffer", vim.log.levels.WARN)
       return
@@ -166,7 +106,9 @@ local function pick_language(client, settings, bufnr)
 
     local lang = choice:gsub(vim.pesc(marker) .. "$", "")
     set_language(client, settings, lang)
-  end)
+  end
+
+  vim.ui.select(items, { prompt = "Language" }, on_choice)
 end
 
 --- Request a re-check of the document from ltex.
@@ -177,12 +119,13 @@ end
 local function check_document(client, bufnr, command)
   local params = command.arguments and command.arguments[1] or {}
   if type(params) ~= "table" then params = {} end
+
   rawset(params, "uri", rawget(params, "uri") or vim.uri_from_bufnr(bufnr))
   client:request("workspace/executeCommand", { command = "_ltex.checkDocument", arguments = { params } })
 end
 
 --- Append items to a persisted category and update the in-memory settings.
----@param category string Settings key (e.g. "dictionary")
+---@param category LtexCategory Settings key (e.g. "dictionary")
 ---@param lang string Language code
 ---@param items string[] Items to append to the persisted list
 ---@param settings LtexSettings Client settings to update after the write.
@@ -192,7 +135,9 @@ local function persist(category, lang, items, settings)
   local data, err = ltex_data.read_ltex_category(category)
   if err ~= nil then return err end
   if not data then return "Could not read LTeX " .. category end
+
   local updated = vim.deepcopy(data)
+
   vim.iter(pairs(settings[category] or {})):each(function(language, values)
     if updated[language] == nil then updated[language] = vim.deepcopy(values) end
   end)
@@ -201,9 +146,42 @@ local function persist(category, lang, items, settings)
   vim.list_extend(existing, items)
   updated[lang] = existing
 
-  err = write(category, updated)
+  err = ltex_data.write_ltex_category(category, updated)
   if err ~= nil then return err end
-  settings[category] = updated
+
+  if category == "dictionary" then
+    settings.dictionary = updated
+  elseif category == "disabledRules" then
+    settings.disabledRules = updated
+  else
+    settings.hiddenFalsePositives = updated
+  end
+end
+
+---@param client LtexClient
+---@param settings LtexSettings
+---@param spec LtexPersistSpec
+---@param command lsp.Command
+local function apply_command(client, settings, spec, command)
+  local entries = ltex_data.command_entries(command, spec.arg_key)
+  if not entries then
+    vim.notify("Invalid LTeX " .. spec.setting .. " command", vim.log.levels.ERROR)
+    return
+  end
+
+  local changed = false
+
+  vim.iter(entries):each(function(lang, items)
+    local err = persist(spec.setting, lang, items, settings)
+    if err ~= nil then
+      vim.notify("Failed to save LTeX " .. spec.setting .. ": " .. tostring(err), vim.log.levels.ERROR)
+      return
+    end
+    changed = true
+    notify(spec.msg, lang, items)
+  end)
+
+  if changed then reload_settings(client, settings) end
 end
 
 --- Build the full _ltex.* command handler table for a client.
@@ -217,36 +195,23 @@ local function make_commands(client)
 
   local lang_list = settings.notes_languages or settings.languages or {}
 
-  vim.iter(ltex_data.read_ltex_data()):each(function(setting, langs)
-    vim.iter(lang_list):each(function(lang) settings[setting][lang] = langs[lang] or {} end)
+  local persisted = ltex_data.read_ltex_data()
+  vim.iter(lang_list):each(function(lang)
+    settings.dictionary[lang] = persisted.dictionary[lang] or {}
+    settings.disabledRules[lang] = persisted.disabledRules[lang] or {}
+    settings.hiddenFalsePositives[lang] = persisted.hiddenFalsePositives[lang] or {}
   end)
 
-  local commands = {}
+  local commands = {} ---@type table<string, fun(command: lsp.Command, context: lsp.HandlerContext)>
 
   vim.iter(specs):each(function(cmd, spec)
-    --- Save LTeX items and reload settings.
     ---@param command lsp.Command LTeX command containing items to persist.
-    commands[cmd] = function(command)
-      local changed = false
-      vim.iter(command.arguments[1][spec.arg_key]):each(function(lang, items)
-        local err = persist(spec.setting, lang, items, settings)
-        if err ~= nil then
-          vim.notify("Failed to save LTeX " .. spec.setting .. ": " .. tostring(err), vim.log.levels.ERROR)
-          return
-        end
-        changed = true
-        notify(spec.msg, lang, items)
-      end)
-
-      if changed then reload_settings(client, settings) end
-    end
+    commands[cmd] = function(command) apply_command(client, settings, spec, command) end
   end)
 
-  --- Select the LTeX language.
   ---@param _ lsp.Command Command to execute.
   ---@param context lsp.HandlerContext Context for the command.
   commands["_ltex.pickLanguage"] = function(_, context) pick_language(client, settings, context.bufnr) end
-  --- Request an LTeX document check.
   ---@param command lsp.Command Command with optional document parameters.
   ---@param context lsp.HandlerContext Context for the command.
   commands["_ltex.checkDocument"] = function(command, context) check_document(client, context.bufnr, command) end
@@ -266,6 +231,7 @@ return {
       vim.notify(err or "Invalid LTeX settings", vim.log.levels.ERROR)
       return
     end
+
     client.commands = client.commands or {}
     vim.iter(commands):each(function(cmd, handler) client.commands[cmd] = handler end)
   end,

@@ -24,11 +24,14 @@ def main []: nothing -> nothing {
         rm --force --recursive $home
         null
     } catch {|err| $err }
+
     print --no-newline $result.stdout
     print --stderr --no-newline $result.stderr
+
     if $result.exit_code != 0 {
         if $cleanup != null { print --stderr $'Could not remove test directory: ($cleanup.msg)' }
         exit $result.exit_code
     }
+
     if $cleanup != null { error make $cleanup }
 }

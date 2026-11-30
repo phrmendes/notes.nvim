@@ -18,6 +18,13 @@ function note.create(title, tags, path)
   title = (not title or title == "") and "untitled" or title
 
   path = path or config.path
+
+  if not path then
+    local err = "Notes not configured: run setup() first"
+    vim.notify(err, vim.log.levels.ERROR)
+    return nil, err
+  end
+
   local _, err = utils.mkdirp(path)
   if err ~= nil then return nil, err end
 
@@ -28,16 +35,15 @@ function note.create(title, tags, path)
 
   if tags and tags ~= "" then
     local tags_line = "**Tags:** " .. utils.create_tags(tags, ",")
-    table.insert(lines, tags_line)
-    table.insert(lines, "")
+    vim.list_extend(lines, { tags_line, "" })
   end
 
-  -- `wx` never truncates an existing note. Retry with a new ID on collision.
   for _ = 1, 5 do
     local filename = utils.generate_file_id() .. "-" .. slug .. ".md"
     local full_path = vim.fs.joinpath(path, filename)
     local written
     written, err = utils.write_markdown_file(full_path, lines, "note", "wx")
+
     if err ~= nil and err ~= "EEXIST" then return written, err end
     if written then return written end
   end

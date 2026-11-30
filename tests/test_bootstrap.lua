@@ -1,5 +1,6 @@
 local test = require("mini.test")
 local eq = test.expect.equality
+---@type table<string, fun()>
 local T = test.new_set()
 
 T["parent and child load the checkout instead of an installed module"] = function()
@@ -39,7 +40,9 @@ T["parent and child load the checkout instead of an installed module"] = functio
   eq(result, { parent = expected, child = expected })
 end
 
-vim.iter({ { name = "on success", code = 0 }, { name = "after a test failure", code = 17 } }):each(function(case)
+---@type {name: string, code: integer}[]
+local cases = { { name = "on success", code = 0 }, { name = "after a test failure", code = 17 } }
+vim.iter(cases):each(function(case)
   T["test runner isolates and removes its HOME and XDG directories " .. case.name] = function()
     local root = vim.fn.tempname()
     local bin = vim.fs.joinpath(root, "bin")
@@ -93,10 +96,13 @@ end)
 T["test runner removes its isolated directory when Neovim cannot start"] = function()
   local root = vim.fn.tempname()
   local temporary = vim.fs.joinpath(root, "tmp")
+  local bin = vim.fs.joinpath(root, "bin")
   vim.fn.mkdir(temporary, "p")
+  vim.fn.mkdir(bin, "p")
+  assert(vim.uv.fs_symlink(vim.fn.exepath("nu"), vim.fs.joinpath(bin, "nu")))
   local process = vim
     .system({ vim.fn.exepath("nu"), "--no-config-file", "scripts/test.nu" }, {
-      env = { HOME = root, XDG_DATA_HOME = root, XDG_CONFIG_HOME = root, XDG_STATE_HOME = root, XDG_CACHE_HOME = root, TMPDIR = temporary, PATH = "" },
+      env = { HOME = root, XDG_DATA_HOME = root, XDG_CONFIG_HOME = root, XDG_STATE_HOME = root, XDG_CACHE_HOME = root, TMPDIR = temporary, PATH = bin },
       text = true,
     })
     :wait(15000)

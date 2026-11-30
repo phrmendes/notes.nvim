@@ -1,6 +1,7 @@
 :Notes	notes.txt	/*:Notes*
 notes	notes.txt	/*notes*
 notes-commands	notes.txt	/*notes-commands*
+notes-development	notes.txt	/*notes-development*
 notes-files	notes.txt	/*notes-files*
 notes-health	notes.txt	/*notes-health*
 notes-lsp	notes.txt	/*notes-lsp*

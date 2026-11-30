@@ -9,6 +9,7 @@ local utils = require("notes.lsp.utils")
 local Methods = vim.lsp.protocol.Methods
 
 --- @class notes.lsp
+--- @field handlers table<string, NotesLspHandler>
 local lsp = { handlers = {} }
 
 --- Start the in-process notes server for the given buffer.
@@ -19,6 +20,7 @@ function lsp.start(buf)
     name = "notes",
     cmd = function(dispatchers)
       local closing = false
+
       return {
         request = function(method, params, callback) return utils.dispatch(lsp.handlers, method, params, callback) end,
         notify = function(method, params)
@@ -87,25 +89,27 @@ end
 
 --- Execute a notes command for the requested buffer.
 --- @param params lsp.ExecuteCommandParams Command and optional document URI.
---- @param callback fun(err?: lsp.ResponseError, result: any) Receives the command response or an LSP error.
+--- @param callback fun(err?: lsp.ResponseError, result: table<string, boolean>|nil) Receives the command response or an LSP error.
 lsp.handlers[Methods.workspace_executeCommand] = function(params, callback)
-  local argument = params.arguments and params.arguments[1]
-  if argument == nil then argument = {} end
-  if type(argument) ~= "table" then return callback({ code = vim.lsp.protocol.ErrorCodes.InvalidParams, message = "Invalid document URI" }, nil) end
-  local uri = rawget(argument, "uri")
-  if uri ~= nil and type(uri) ~= "string" then return callback({ code = vim.lsp.protocol.ErrorCodes.InvalidParams, message = "Invalid document URI" }, nil) end
+  if params.command ~= "notes.toggle_spellcheck" and params.command ~= "notes.pick_language" then
+    return callback({ code = vim.lsp.protocol.ErrorCodes.InvalidParams, message = "Unknown notes command" }, nil)
+  end
 
-  local bufnr = uri and uri ~= "" and vim.uri_to_bufnr(uri) or vim.api.nvim_get_current_buf()
+  local bufnr = utils.command_buffer(params.arguments)
+
+  if not bufnr then return callback({ code = vim.lsp.protocol.ErrorCodes.InvalidParams, message = "Invalid document URI" }, nil) end
+
   local client = vim.lsp.get_clients({ name = "ltex_plus", bufnr = bufnr })[1]
 
   if params.command == "notes.pick_language" then
     if not client then return callback({ code = vim.lsp.protocol.ErrorCodes.InvalidParams, message = "ltex-ls-plus not attached to this buffer" }, nil) end
+
     client:exec_cmd({ title = "Pick language", command = "_ltex.pickLanguage" }, { bufnr = bufnr })
+
     return callback(nil, {})
   end
 
   if client then
-    -- Detach, do not stop: other buffers may share this client.
     vim.lsp.buf_detach_client(bufnr, client.id)
   else
     local ok, err = pcall(vim.lsp.start, vim.lsp.config.ltex_plus, { bufnr = bufnr })
@@ -116,8 +120,8 @@ lsp.handlers[Methods.workspace_executeCommand] = function(params, callback)
 end
 
 --- Acknowledge server shutdown.
---- @param _ any Unused shutdown parameters.
---- @param callback fun(err: lsp.ResponseError|nil, result: any) Receives the shutdown response.
+--- @param _ nil Unused shutdown parameters.
+--- @param callback fun(err: lsp.ResponseError|nil, result: nil) Receives the shutdown response.
 lsp.handlers[Methods.shutdown] = function(_, callback) callback(nil, nil) end
 
 return lsp

@@ -5,7 +5,7 @@ local utils = require("notes.utils")
 
 local default_picker = pcall(require, "mini.pick") and "mini" or "native"
 
----@type UserConfig
+---@type NotesResolvedConfig
 local defaults = {
   path = vim.env.HOME .. "/Documents/notes",
   picker = default_picker,
@@ -13,7 +13,7 @@ local defaults = {
   journal = { title_format = "%Y-%m-%d" },
 }
 
----@type string
+---@type string|nil
 config.path = nil
 
 ---@type PickerBackend?
@@ -25,7 +25,45 @@ config.ltex_languages = {}
 ---@type NotesJournalConfig
 config.journal = {}
 
----@type table<string, fun(opts: boolean | table | nil)>
+---@param opts NotesLtexPlusConfig
+---@param read_ltex_data fun(): NotesLtexData
+---@return NotesResolvedLtexPlusConfig
+local function ltex_settings(opts, read_ltex_data)
+  local settings = vim.tbl_extend("force", {}, opts) ---@type NotesResolvedLtexPlusConfig
+  settings.enabled = nil
+
+  local languages = settings.languages or {}
+  local language = languages.default or settings.language or "en-US"
+  settings.language = language
+
+  local picker_list = { language }
+  local additionals = vim.iter(languages.additionals or {}):filter(function(additional) return additional ~= language end):totable()
+
+  vim.list_extend(picker_list, additionals)
+
+  config.ltex_languages = picker_list
+  settings.languages = nil
+  settings.notes_languages = picker_list
+
+  local persisted = read_ltex_data()
+
+  settings.dictionary = persisted.dictionary
+  settings.disabledRules = persisted.disabledRules
+  settings.hiddenFalsePositives = persisted.hiddenFalsePositives
+
+  return settings
+end
+
+---@param lsp notes.lsp
+local function register_ltex_filetypes(lsp)
+  vim.api.nvim_create_autocmd("FileType", {
+    group = vim.api.nvim_create_augroup("NotesLsp", { clear = false }),
+    pattern = { "markdown", "tex" },
+    callback = function(args) lsp.start(args.buf) end,
+  })
+end
+
+---@type table<string, fun(opts: boolean|NotesLtexPlusConfig|nil)>
 local servers = {
   marksman = function(opts)
     if not opts or (opts ~= true and opts.enabled == false) then return end
@@ -38,34 +76,14 @@ local servers = {
     local lsp = require("notes.lsp")
     local read_ltex_data = require("notes.lsp.utils").read_ltex_data
 
-    vim.api.nvim_create_autocmd("FileType", {
-      group = vim.api.nvim_create_augroup("NotesLsp", { clear = false }),
-      pattern = { "markdown", "tex" },
-      callback = function(args) lsp.start(args.buf) end,
-    })
+    register_ltex_filetypes(lsp)
 
     if type(opts) ~= "table" then
       vim.lsp.config("ltex_plus", {})
       return
     end
 
-    local settings = vim.tbl_extend("force", {}, opts)
-    settings.enabled = nil
-
-    settings.language = settings.languages.default or settings.language
-    local additionals = settings.languages.additionals or {}
-    local picker_list = vim.list_extend({ settings.language }, vim.tbl_filter(function(l) return l ~= settings.language end, additionals))
-
-    config.ltex_languages = picker_list
-    settings.languages = nil
-    settings.notes_languages = picker_list
-
-    local persisted = read_ltex_data()
-    settings.dictionary = persisted.dictionary
-    settings.disabledRules = persisted.disabledRules
-    settings.hiddenFalsePositives = persisted.hiddenFalsePositives
-
-    vim.lsp.config("ltex_plus", { settings = { ltex = settings } })
+    vim.lsp.config("ltex_plus", { settings = { ltex = ltex_settings(opts, read_ltex_data) } })
   end,
 }
 
@@ -88,6 +106,7 @@ function config.setup(opts)
 
   err = config.set_picker(merged.picker)
   if err ~= nil then return err end
+
   config.path = merged.path
   config.journal.path = journal_path
   config.journal.title_format = merged.journal.title_format
@@ -97,12 +116,14 @@ function config.setup(opts)
   if not ok then return tostring(group_err) end
   if not merged.lsp then return end
 
-  local failure
+  local failure = nil ---@type string|nil
   vim.iter(servers):each(function(name, setup)
     if failure ~= nil then return end
+
     local succeeded, server_err = pcall(setup, merged.lsp[name])
     if not succeeded then failure = tostring(server_err) end
   end)
+
   return failure
 end
 
@@ -112,6 +133,7 @@ end
 function config.set_picker(name)
   local ok, picker = pcall(require, "notes.picker")
   if not ok then return tostring(picker) end
+
   config.picker = picker[name]
 end
 

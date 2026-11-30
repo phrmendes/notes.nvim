@@ -1,6 +1,7 @@
 --- Mini.pick backend
 
 local mini = {}
+local grep_choice = require("notes.picker.utils").grep_choice
 
 --- Select a note with mini.pick.
 ---@param items string[] Relative note paths to select.
@@ -43,14 +44,15 @@ mini.grep = function(dir, glob, on_choice)
 
   local win = vim.api.nvim_get_current_win()
 
-  pick.builtin.grep_live({ globs = { glob } }, {
+  pick.builtin.grep_live({ tool = "rg", globs = { glob, "!**/.*" } }, {
     source = {
       name = "Search in notes",
       cwd = dir,
+      ---@param item string
       choose = function(item)
-        local path, lnum = item:match("^(.-)%z(%d+)%z")
-        local choice = path and { path = vim.fs.joinpath(dir, path), lnum = tonumber(lnum) } or item
-        vim.api.nvim_win_call(win, function() on_choice(choice) end)
+        local choice = grep_choice(item, dir)
+
+        if choice then vim.api.nvim_win_call(win, function() on_choice(choice) end) end
       end,
       show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
     },

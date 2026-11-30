@@ -8,7 +8,7 @@ local child, T = utils.new_child_set()
 T["native files"] = new_set()
 
 T["native files"]["lists .md files only"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.create_note_files(child, temp_dir, {
     ["a.md"] = "content a",
@@ -29,7 +29,7 @@ T["native files"]["lists .md files only"] = function()
 end
 
 T["native files"]["lists notes in subdirectories"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.create_note_files(child, temp_dir, {
     ["top.md"] = "top",
@@ -48,8 +48,86 @@ T["native files"]["lists notes in subdirectories"] = function()
   eq(vim.list_contains(names, "day.md"), true)
 end
 
+T["native files"]["excludes hidden notes and hidden directory descendants"] = function()
+  local dir = utils.temp_dir()
+  utils.create_note_files(child, dir, {
+    ["visible.md"] = "visible",
+    ["nested/visible.md"] = "visible",
+    [".hidden.md"] = "hidden",
+    ["nested/.hidden.md"] = "hidden",
+    [".private/deep/note.md"] = "hidden",
+    ["nested/.private/note.md"] = "hidden",
+  })
+  utils.mock.select(child)
+  utils.setup(child, dir, "native")
+  child.lua([[require("notes").search()]])
+
+  eq(utils.mock.select_items(child), { "nested/visible.md", "visible.md" })
+end
+
+T["native files"]["searches visible notes within an explicitly selected hidden root"] = function()
+  local parent = utils.temp_dir()
+  local dir = vim.fs.joinpath(parent, ".notes")
+  utils.create_note_files(child, dir, { ["visible.md"] = "visible", [".hidden.md"] = "hidden" })
+  utils.mock.select(child)
+  utils.setup(child, dir, "native")
+  child.lua([[require("notes").search()]])
+
+  eq(utils.mock.select_items(child), { "visible.md" })
+end
+
+T["native files"]["finds deeply nested notes"] = function()
+  local dir = utils.temp_dir()
+  local nested = table.concat(vim.iter(vim.fn.range(1, 12)):map(function(n) return "d" .. n end):totable(), "/") .. "/deep.md"
+  utils.create_note_files(child, dir, { [nested] = "deep" })
+  utils.mock.select(child)
+  utils.setup(child, dir, "native")
+  child.lua(string.format([[require("notes.picker").files(%q)]], dir))
+
+  eq(utils.mock.select_items(child), { nested })
+end
+
+T["native files"]["returns relative paths for absolute, relative, tilde and trailing-slash directories"] = function()
+  local root = utils.temp_dir()
+  local directory = vim.fs.joinpath(root, "notes : set")
+  utils.create_note_files(child, directory, { ["nested folder/a:b.md"] = "one", ["z.md"] = "two" })
+
+  ---@type string[][]
+  local results = child.lua(
+    [[
+    local root, directory = ...
+    vim.env.HOME = root
+    vim.cmd.cd(root)
+    local list = require("notes.picker.utils").list_md_files
+    return { list(directory), list(directory .. "/"), list("notes : set"), list("~/notes : set") }
+  ]],
+    { root, directory }
+  )
+
+  local expected = { "nested folder/a:b.md", "z.md" }
+  eq(results, { expected, expected, expected, expected })
+end
+
+T["native files"]["returns paths relative to the filesystem root"] = function()
+  ---@type string[]
+  local result = child.lua([[
+    vim.fs.dir = function(path)
+      assert(path == "/")
+      local entries = { "z.md", "nested/a.md" }
+      local index = 0
+      return function()
+        index = index + 1
+        if entries[index] then return entries[index], "file" end
+      end
+    end
+    return require("notes.picker.utils").list_md_files("/")
+  ]])
+
+  eq(result, { "nested/a.md", "z.md" })
+end
+
 T["native files"]["opens a filename containing a numeric colon"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   local path = vim.fs.joinpath(temp_dir, "report:12:old.md")
   child.lua(string.format([[vim.fn.writefile({ 'note' }, %q)]], path))
   utils.setup(child, temp_dir, "native")
@@ -61,9 +139,10 @@ T["native files"]["opens a filename containing a numeric colon"] = function()
 end
 
 T["native files"]["preserves a modified buffer when hidden is disabled"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   local path = vim.fs.joinpath(temp_dir, "target.md")
   child.lua(string.format([[vim.fn.writefile({ 'target' }, %q)]], path))
+  ---@type {current: integer, original: integer, lines: string[], modified: boolean}
   local result = child.lua(string.format(
     [[
       vim.o.hidden = false
@@ -77,16 +156,18 @@ T["native files"]["preserves a modified buffer when hidden is disabled"] = funct
     path
   ))
 
+  assert(type(result) == "table")
   eq(result.current, result.original)
   eq(result.lines, { "unsaved" })
   eq(result.modified, true)
 end
 
 T["native files"]["opens an asynchronous choice in the original window"] = function()
-  local dir = utils.create_temp_dir(child)
+  local dir = utils.temp_dir()
   local path = vim.fs.joinpath(dir, "target.md")
   child.lua(string.format([[vim.fn.writefile({ "note" }, %q)]], path))
   utils.setup(child, dir, "native")
+  ---@type {original: string, other: string}
   local result = child.lua(string.format(
     [[
       local choose
@@ -106,10 +187,11 @@ T["native files"]["opens an asynchronous choice in the original window"] = funct
 end
 
 T["native files"]["ignores a choice when the original window closes"] = function()
-  local dir = utils.create_temp_dir(child)
+  local dir = utils.temp_dir()
   local path = vim.fs.joinpath(dir, "target.md")
   child.lua(string.format([[vim.fn.writefile({ "note" }, %q)]], path))
   utils.setup(child, dir, "native")
+  ---@type {ok: boolean, other: string}
   local result = child.lua(string.format(
     [[
       local choose
@@ -126,11 +208,12 @@ T["native files"]["ignores a choice when the original window closes"] = function
     dir
   ))
 
+  assert(type(result) == "table")
   eq(result, { ok = true, other = "" })
 end
 
 T["native files"]["empty dir shows empty list"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.mock.select(child)
 
@@ -145,7 +228,7 @@ end
 T["native grep"] = new_set()
 
 T["native grep"]["finds matching file"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   child.lua(string.format([[vim.fn.writefile({ "hello world", "this is a test" }, %q .. "/test.md")]], temp_dir))
 
@@ -161,7 +244,7 @@ T["native grep"]["finds matching file"] = function()
 end
 
 T["native grep"]["opens a match whose filename contains a numeric colon"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   local path = vim.fs.joinpath(temp_dir, "report:12:old.md")
   child.lua(string.format([[vim.fn.writefile({ "first", "needle" }, %q)]], path))
   utils.mock.input(child, "needle")
@@ -176,7 +259,7 @@ T["native grep"]["opens a match whose filename contains a numeric colon"] = func
 end
 
 T["native grep"]["shows no matches for absent pattern"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   child.lua(string.format([[vim.fn.writefile({ "hello world" }, %q .. "/test.md")]], temp_dir))
 
@@ -192,8 +275,67 @@ T["native grep"]["shows no matches for absent pattern"] = function()
   eq(notified, "No matches found")
 end
 
+T["native grep"]["excludes hidden notes even when ripgrep enables hidden files"] = function()
+  local root = utils.temp_dir()
+  local dir = vim.fs.joinpath(root, ".notes")
+  utils.create_note_files(child, dir, {
+    ["visible.md"] = "needle",
+    ["nested/visible.md"] = "needle",
+    [".hidden.md"] = "needle",
+    [".private/note.md"] = "needle",
+  })
+  local config = vim.fs.joinpath(root, "rg.conf")
+  vim.fn.writefile({ "--hidden" }, config)
+
+  ---@type string[]
+  local paths = child.lua(
+    [[
+    local dir, config = ...
+    vim.env.RIPGREP_CONFIG_PATH = config
+    local items
+    require("notes.picker.utils").rg(dir, "*.md", "needle", function(matches) items = matches end)
+    assert(vim.wait(3000, function() return items ~= nil end))
+    return vim.iter(items):map(function(item) return vim.fs.relpath(dir, item.path) end):totable()
+  ]],
+    { dir, config }
+  )
+
+  table.sort(paths)
+  eq(paths, { "nested/visible.md", "visible.md" })
+end
+
+T["native grep"]["ignores invalid line numbers from ripgrep"] = function()
+  ---@type NotesGrepMatch[]
+  local matches = child.lua([[
+    local output = "/notes/zero.md" .. string.char(0) .. "0:zero\n"
+      .. "/notes/huge.md" .. string.char(0) .. "999999999999999999999999999999999999:huge\n"
+      .. "/notes/good.md" .. string.char(0) .. "2:good\n"
+    local selected
+    vim.system = function(_, _, callback) callback({ code = 0, stdout = output }); return {} end
+    require("notes.picker.utils").rg("/notes", "*.md", "test", function(items) selected = items end)
+    assert(vim.wait(3000, function() return selected ~= nil end))
+    return selected
+  ]])
+  assert(vim.islist(matches))
+  eq(matches, { { path = "/notes/good.md", lnum = 2, text = "good" } })
+end
+
+T["native grep"]["preserves match order and empty text around blank output lines"] = function()
+  ---@type NotesGrepMatch[]
+  local matches = child.lua([[
+    local selected
+    local output = "\n/notes/a.md" .. string.char(0) .. "1:\n\n/notes/b.md" .. string.char(0) .. "2:second"
+    vim.system = function(_, _, callback) callback({ code = 0, stdout = output }); return {} end
+    require("notes.picker.utils").rg("/notes", "*.md", "test", function(items) selected = items end)
+    assert(vim.wait(3000, function() return selected ~= nil end))
+    return selected
+  ]])
+
+  eq(matches, { { path = "/notes/a.md", lnum = 1, text = "" }, { path = "/notes/b.md", lnum = 2, text = "second" } })
+end
+
 T["native grep"]["handles a pattern that starts with a dash"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   child.lua(string.format([[vim.fn.writefile({ "-foo bar" }, %q .. "/dash.md")]], temp_dir))
 
@@ -209,7 +351,7 @@ T["native grep"]["handles a pattern that starts with a dash"] = function()
 end
 
 T["native grep"]["handles regex special characters literally"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   child.lua(string.format([[vim.fn.writefile({ "(special chars)" }, %q .. "/special.md")]], temp_dir))
 
@@ -225,7 +367,7 @@ T["native grep"]["handles regex special characters literally"] = function()
 end
 
 T["native files"]["results are sorted alphabetically"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.create_note_files(child, temp_dir, {
     ["c.md"] = "c",
@@ -245,8 +387,11 @@ T["native files"]["results are sorted alphabetically"] = function()
   eq(vim.fs.basename(items[3]), "c.md")
 end
 
-T["on_choice"] = new_set()
+local choice_cases = new_set() ---@type table<string, fun()>
+T["on_choice"] = choice_cases
 
+---@param input string|nil
+---@return string[][]
 local capture_on_choice = function(input)
   utils.mock.cmd(child)
   if input then
@@ -255,9 +400,12 @@ local capture_on_choice = function(input)
     child.lua([[require("notes.picker.utils").on_choice(nil)]])
   end
 
-  return child.lua([[
+  ---@type string[][]
+  local commands = child.lua([[
     return vim.iter(_G.mocked_cmds):map(function(c) return { c.cmd, c.args and c.args[1] } end):totable()
   ]])
+  assert(vim.islist(commands))
+  return commands
 end
 
 vim
@@ -269,46 +417,85 @@ vim
     { name = "rejects line 0", input = "foo.md:0:text", expected = {} },
   })
   :each(function(case)
-    T["on_choice"][case.name] = function()
+    choice_cases[case.name] = function()
       local cmds = capture_on_choice(case.input)
 
       eq(cmds, case.expected)
     end
   end)
 
-T["mini backend"] = new_set()
+T["on_choice"]["rejects invalid structured line numbers"] = function()
+  ---@type {calls: table[], results: boolean[]}
+  local result = child.lua([[
+    local calls = {}
+    vim.api.nvim_cmd = function(command) table.insert(calls, command) end
+    local choose = require("notes.picker.utils").on_choice
+    local results = {}
+    vim.iter({ 0, -1, 1.5, math.huge, "2" }):each(function(line)
+      local ok = pcall(choose, { path = "note.md", lnum = line })
+      table.insert(results, ok)
+    end)
+    return { calls = calls, results = results }
+  ]])
 
-T["mini backend"]["files calls mini_pick.start with items"] = function()
-  local temp_dir = utils.create_temp_dir(child)
-  utils.create_note_files(child, temp_dir, { ["a.md"] = "x" })
-
-  utils.mock_mini_pick(child)
-  utils.setup(child, temp_dir, "mini")
-  utils.mock.select(child)
-
-  child.lua(string.format([[require("notes.picker").files(%q)]], temp_dir))
-
-  eq(child.lua_get("_G.captured_start_name"), "Notes")
-  eq(type(child.lua_get("_G.captured_start_items")), "table")
-  eq(child.lua_get("_G.captured_start_items")[1], "a.md")
+  assert(type(result) == "table")
+  eq(result.calls, {})
+  eq(result.results, { true, true, true, true, true })
 end
 
-T["mini backend"]["grep calls mini_pick.builtin.grep_live"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+T["mini backend"] = new_set()
 
+T["mini backend"]["excludes hidden notes from file choices"] = function()
+  local dir = utils.temp_dir()
+  utils.create_note_files(child, dir, { ["visible.md"] = "ok", [".hidden.md"] = "hidden", [".private/note.md"] = "hidden" })
   utils.mock_mini_pick(child)
-  utils.setup(child, temp_dir, "mini")
-  utils.mock.input(child, "hello")
-  utils.mock.select(child)
+  utils.setup(child, dir, "mini")
+  child.lua([[require("notes").search()]])
 
-  child.lua(string.format([[require("notes.picker").grep(%q)]], temp_dir))
+  eq(child.lua_get("_G.captured_start_items"), { "visible.md" })
+end
 
-  eq(child.lua_get("_G.captured_globs[1]"), "*.md")
-  eq(child.lua_get("_G.captured_cwd"), temp_dir)
+T["mini backend"]["live grep excludes hidden notes with real ripgrep"] = function()
+  local root = utils.temp_dir()
+  local dir = vim.fs.joinpath(root, ".notes")
+  utils.create_note_files(child, dir, {
+    ["visible.md"] = "needle",
+    ["nested/visible.md"] = "needle",
+    [".hidden.md"] = "needle",
+    [".private/note.md"] = "needle",
+  })
+  local config = vim.fs.joinpath(root, "rg.conf")
+  vim.fn.writefile({ "--hidden" }, config)
+
+  ---@type string[]
+  local paths = child.lua(
+    [[
+    local dir, config = ...
+    vim.env.RIPGREP_CONFIG_PATH = config
+    local pick = require("mini.pick")
+    pick.setup()
+    local items
+    vim.defer_fn(function()
+      pick.set_picker_query({ "n", "e", "e", "d", "l", "e" })
+      vim.wait(5000, function()
+        items = pick.get_picker_items()
+        return items and #items >= 2
+      end, 25)
+      pick.stop()
+    end, 100)
+    require("notes.picker.mini").grep(dir, "*.md", function() end)
+    assert(items, "mini.pick did not return grep results")
+    return vim.iter(items):map(function(item) return item:match("^(.-)%z") end):totable()
+  ]],
+    { dir, config }
+  )
+
+  table.sort(paths)
+  eq(paths, { "nested/visible.md", "visible.md" })
 end
 
 T["mini backend"]["opens a match whose filename contains a numeric colon"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   local path = vim.fs.joinpath(temp_dir, "report:12:old.md")
   child.lua(string.format([[vim.fn.writefile({ "first", "needle" }, %q)]], path))
   utils.mock_mini_pick(child)
@@ -323,7 +510,7 @@ T["mini backend"]["opens a match whose filename contains a numeric colon"] = fun
 end
 
 T["mini backend"]["grep turns NUL items into path:line: choices"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   child.lua(string.format([[vim.fn.writefile({ "hello" }, %q .. "/nested.md")]], temp_dir))
 
   utils.mock_mini_pick(child)
@@ -334,13 +521,15 @@ T["mini backend"]["grep turns NUL items into path:line: choices"] = function()
 
   local item = "nested.md\0" .. "1\0" .. "1\0" .. "hello"
   child.lua(string.format([[_G.captured_choose(%q)]], item))
-  local cmd = child.lua_get("_G.mocked_cmds[1]")
+  local cmd = child.lua_get("_G.mocked_cmds[1]") ---@type {args: string[]}
+  assert(type(cmd) == "table" and vim.islist(cmd.args))
   local expected = vim.fs.joinpath(temp_dir, "nested.md")
 
   eq(cmd.args[1], expected)
 end
 
 T["native grep"]["does not block while ripgrep runs"] = function()
+  ---@type {returned: boolean, selected: NotesGrepMatch[]|nil}
   local result = child.lua([[
     local finish, selected
     vim.ui.input = function(_, cb) cb("needle") end
@@ -355,10 +544,12 @@ T["native grep"]["does not block while ripgrep runs"] = function()
     return { returned = ok, selected = selected }
   ]])
 
+  assert(type(result) == "table")
   eq(result, { returned = true, selected = { { path = "/notes/a.md", lnum = 2, text = "needle" } } })
 end
 
 T["native grep"]["handles cancellation and process failures"] = function()
+  ---@type {calls: integer, messages: string[]}
   local result = child.lua([[
     local grep = require("notes.picker.native").grep
     local messages, calls = {}, 0
@@ -393,6 +584,7 @@ T["native grep"]["handles cancellation and process failures"] = function()
     return { calls = calls, messages = messages }
   ]])
 
+  assert(type(result) == "table")
   eq(result.calls, 3)
   eq(result.messages[1], "No matches found")
   eq(result.messages[2], "Grep failed: exit code 2")
@@ -400,9 +592,10 @@ T["native grep"]["handles cancellation and process failures"] = function()
 end
 
 T["native grep"]["opens an asynchronous choice in the original window"] = function()
-  local dir = utils.create_temp_dir(child)
+  local dir = utils.temp_dir()
   local path = vim.fs.joinpath(dir, "match.md")
   child.lua(string.format([[vim.fn.writefile({ 'first', 'needle' }, %q)]], path))
+  ---@type {original: string, other: string}
   local result = child.lua(string.format(
     [[
       local finish

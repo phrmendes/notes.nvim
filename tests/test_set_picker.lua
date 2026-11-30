@@ -7,17 +7,17 @@ local child, T = utils.new_child_set()
 T["set_picker"] = new_set()
 
 T["set_picker"]["default is auto-detected"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.setup(child, temp_dir)
-  child.lua([[require("notes").set_picker("native")]])
 
-  eq(child.lua_get([[type(require('notes.config').picker) == "table" and type(require('notes.config').picker.files) == "function"]]), true)
+  eq(child.lua_get([[require("notes.config").picker == require("notes.picker").mini]]), true)
 end
 
 T["set_picker"]["returns picker load errors and keeps the current picker"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   utils.setup(child, temp_dir, "native")
+  ---@type {ok: boolean, err: string|userdata, same: boolean}
   local result = child.lua([[
     local notes, config = require("notes"), require("notes.config")
     local previous, loaded, preload = config.picker, package.loaded["notes.picker"], package.preload["notes.picker"]
@@ -28,14 +28,17 @@ T["set_picker"]["returns picker load errors and keeps the current picker"] = fun
     return { ok = ok, err = err or vim.NIL, same = config.picker == previous }
   ]])
 
+  assert(type(result) == "table")
   eq(result.ok, true)
-  eq(type(result.err), "string")
-  eq(result.err:find("picker load failed", 1, true) ~= nil, true)
+  local err = result.err
+  eq(type(err), "string")
+  assert(type(err) == "string")
+  eq(err:find("picker load failed", 1, true) ~= nil, true)
   eq(result.same, true)
 end
 
 T["set_picker"]["swaps to mini"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.setup(child, temp_dir, "native")
   child.lua([[require("notes").set_picker("mini")]])
@@ -44,7 +47,7 @@ T["set_picker"]["swaps to mini"] = function()
 end
 
 T["set_picker"]["unknown name sets picker to nil"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.setup(child, temp_dir, "native")
   child.lua([[require("notes").set_picker("nonexistent")]])
@@ -53,7 +56,7 @@ T["set_picker"]["unknown name sets picker to nil"] = function()
 end
 
 T["set_picker"]["swap affects subsequent picker.files call"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   utils.create_note_files(child, temp_dir, { ["a.md"] = "x", ["b.md"] = "y" })
 
   utils.setup(child, temp_dir, "native")

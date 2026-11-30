@@ -22,11 +22,10 @@ inputs.notes.url = "github:phrmendes/notes.nvim";
 ## Setup
 
 ```lua
-local err = require("notes").setup({ lsp = false })
-if err then return end
+require("notes").setup({ lsp = false })
 ```
 
-Run `:Notes new` to create a note. Run `:checkhealth notes` to check the installation.
+Run `:Notes new` to create a note. Run `:checkhealth notes` to check the installation. Both pickers exclude hidden files and directories.
 
 For configuration, journals, pickers, and LSP options, see [`:help notes`](doc/notes.txt).
 

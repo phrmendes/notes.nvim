@@ -7,6 +7,7 @@ local child, T = utils.new_child_set()
 T["setup_errors"] = new_set()
 
 T["setup_errors"]["returns configuration errors without throwing"] = function()
+  ---@type {ok: boolean, err: string|userdata}
   local result = child.lua([[
     local notes = require("notes")
     local merge = vim.tbl_deep_extend
@@ -17,12 +18,15 @@ T["setup_errors"]["returns configuration errors without throwing"] = function()
   ]])
 
   eq(result.ok, true)
-  eq(type(result.err), "string")
-  eq(result.err:find("configuration failed", 1, true) ~= nil, true)
+  local err = result.err
+  eq(type(err), "string")
+  assert(type(err) == "string")
+  eq(err:find("configuration failed", 1, true) ~= nil, true)
 end
 
 T["setup_errors"]["returns a directory error and reports it once"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
+  ---@type {err: string|userdata, messages: string[], content: string[]}
   local result = child.lua(string.format(
     [[
       local parent = %q .. "/parent"
@@ -40,7 +44,8 @@ T["setup_errors"]["returns a directory error and reports it once"] = function()
   eq(result.content, { "keep" })
 end
 
-T["journal"] = new_set()
+local journal_cases = new_set() ---@type table<string, fun()>
+T["journal"] = journal_cases
 
 local open_journal = function(date, tags, title_format, temp_dir)
   local date_arg = date and string.format("%q", date) or "nil"
@@ -58,66 +63,67 @@ local open_journal = function(date, tags, title_format, temp_dir)
   ))
 end
 
-vim
-  .iter({
-    {
-      name = "creates today's entry with #journal tag",
-      date = nil,
-      tags = nil,
-      expected_filename = os.date("%Y%m%d") .. ".md",
-      expected_heading = "# " .. os.date("%Y-%m-%d"),
-      expected_tags = "**Tags:** #journal",
-    },
-    {
-      name = "opens specific date",
-      date = "2026-01-15",
-      tags = nil,
-      expected_filename = "20260115.md",
-      expected_heading = "# 2026-01-15",
-      expected_tags = "**Tags:** #journal",
-    },
-    {
-      name = "appends user tags to #journal",
-      date = nil,
-      tags = "work, daily",
-      expected_filename = os.date("%Y%m%d") .. ".md",
-      expected_heading = "# " .. os.date("%Y-%m-%d"),
-      expected_tags = "**Tags:** #journal, #work, #daily",
-    },
-    {
-      name = "respects custom title format",
-      date = nil,
-      tags = nil,
-      title_format = "%Y/%m/%d",
-      expected_filename = os.date("%Y%m%d") .. ".md",
-      expected_heading = "# " .. os.date("%Y/%m/%d"),
-      expected_tags = "**Tags:** #journal",
-    },
-  })
-  :each(function(case)
-    T["journal"][case.name] = function()
-      local temp_dir = utils.create_temp_dir(child)
+---@type {name: string, date?: string, tags?: string, title_format?: string, expected_filename: string, expected_heading: string, expected_tags: string}[]
+local cases = {
+  {
+    name = "creates today's entry with #journal tag",
+    date = nil,
+    tags = nil,
+    expected_filename = os.date("%Y%m%d") .. ".md",
+    expected_heading = "# " .. os.date("%Y-%m-%d"),
+    expected_tags = "**Tags:** #journal",
+  },
+  {
+    name = "opens specific date",
+    date = "2026-01-15",
+    tags = nil,
+    expected_filename = "20260115.md",
+    expected_heading = "# 2026-01-15",
+    expected_tags = "**Tags:** #journal",
+  },
+  {
+    name = "appends user tags to #journal",
+    date = nil,
+    tags = "work, daily",
+    expected_filename = os.date("%Y%m%d") .. ".md",
+    expected_heading = "# " .. os.date("%Y-%m-%d"),
+    expected_tags = "**Tags:** #journal, #work, #daily",
+  },
+  {
+    name = "respects custom title format",
+    date = nil,
+    tags = nil,
+    title_format = "%Y/%m/%d",
+    expected_filename = os.date("%Y%m%d") .. ".md",
+    expected_heading = "# " .. os.date("%Y/%m/%d"),
+    expected_tags = "**Tags:** #journal",
+  },
+}
 
-      utils.setup(child, temp_dir)
-      open_journal(case.date, case.tags, case.title_format, temp_dir)
+vim.iter(cases):each(function(case)
+  journal_cases[case.name] = function()
+    local temp_dir = utils.temp_dir()
 
-      local journal_dir = utils.journal_glob(child, temp_dir)
+    utils.setup(child, temp_dir)
+    open_journal(case.date, case.tags, case.title_format, temp_dir)
 
-      eq(#journal_dir, 1)
+    local journal_dir = utils.journal_glob(child, temp_dir)
 
-      local filename = vim.fs.basename(journal_dir[1])
+    eq(#journal_dir, 1)
 
-      eq(filename, case.expected_filename)
+    local filename = vim.fs.basename(journal_dir[1])
 
-      local content = utils.read_file(child, journal_dir[1])
+    eq(filename, case.expected_filename)
 
-      eq(content[1], case.expected_heading)
-      eq(content[3], case.expected_tags)
-    end
-  end)
+    local content = utils.read_file(child, journal_dir[1])
+
+    eq(content[1], case.expected_heading)
+    eq(content[3], case.expected_tags)
+  end
+end)
 
 T["journal"]["opens existing entry without creating duplicate"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.setup(child, temp_dir)
   open_journal(nil, nil, nil, temp_dir)
@@ -129,8 +135,9 @@ T["journal"]["opens existing entry without creating duplicate"] = function()
 end
 
 T["journal"]["preserves an entry created by another process"] = function()
-  local dir = utils.create_temp_dir(child)
+  local dir = utils.temp_dir()
   utils.setup(child, dir)
+  ---@type {ok: boolean, path: string|nil, err: string|userdata, injected: boolean, contents: string[]}
   local result = child.lua(string.format(
     [[
       local path = vim.fs.joinpath(%q, "journal", "20260115.md")
@@ -158,7 +165,7 @@ T["journal"]["preserves an entry created by another process"] = function()
 end
 
 T["journal"]["shows error for invalid date format"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   utils.setup(child, temp_dir)
   utils.mock.notify(child)
@@ -170,8 +177,9 @@ T["journal"]["shows error for invalid date format"] = function()
 end
 
 T["journal"]["returns and reports an invalid date once"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
   utils.setup(child, temp_dir)
+  ---@type {path: string|userdata, err: string|userdata, messages: string[]}
   local result = child.lua([[
     local messages = {}
     vim.notify = function(message) table.insert(messages, message) end
@@ -194,7 +202,7 @@ T["journal"]["shows error when setup not called"] = function()
 end
 
 T["journal"]["supports brazilian portuguese locale"] = function()
-  local temp_dir = utils.create_temp_dir(child)
+  local temp_dir = utils.temp_dir()
 
   child.lua([[
     _G.locale_pt = os.setlocale("pt_BR.UTF-8") ~= nil

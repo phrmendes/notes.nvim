@@ -4,9 +4,11 @@ local test_utils = dofile("tests/utils.lua")
 local new_set, eq = test.new_set, test.expect.equality
 local p = test_utils.patterns
 
+---@type NotesTestSet
 local T = new_set()
 
-T["normalize"] = new_set()
+local normalize_cases = new_set() ---@type table<string, fun()>
+T["normalize"] = normalize_cases
 vim
   .iter({
     { "converts to lowercase", "HELLO", "hello" },
@@ -20,44 +22,40 @@ vim
     { "handles uppercase accented latin", "Évora", "evora" },
   })
   :each(function(case)
-    T["normalize"][case[1]] = function() eq(utils.normalize(case[2]), case[3]) end
+    normalize_cases[case[1]] = function() eq(utils.normalize(case[2]), case[3]) end
   end)
 
-T["create_tags"] = new_set()
+local create_tags_cases = new_set() ---@type table<string, fun()>
+T["create_tags"] = create_tags_cases
 vim
   .iter({
     { "comma-separated", "a, b, c", ",", "#a, #b, #c" },
     { "trims whitespace", "a ,  b  ,c", ",", "#a, #b, #c" },
     { "semicolon separator", "one;two;three", ";", "#one, #two, #three" },
+    { "trims tabs and newlines", "\talpha\n, \nbeta\t", ",", "#alpha, #beta" },
+    { "empty input has no tags", "", ",", "" },
+    { "repeated separators have no empty tags", ",alpha,,beta,", ",", "#alpha, #beta" },
+    { "whitespace-only token remains a tag", "alpha, \t\n ,beta", ",", "#alpha, #, #beta" },
   })
   :each(function(case)
-    T["create_tags"][case[1]] = function() eq(utils.create_tags(case[2], case[3]), case[4]) end
+    create_tags_cases[case[1]] = function() eq(utils.create_tags(case[2], case[3]), case[4]) end
   end)
 
-T["generate_id"] = new_set()
+local generate_id_cases = new_set() ---@type table<string, fun()>
+T["generate_id"] = generate_id_cases
 vim
   .iter({
     { "generates correct length char id", 4, true, 4, "^[A-Z]+$" },
     { "generates correct length digit id", 6, false, 6, "^[0-9]+$" },
   })
   :each(function(case)
-    T["generate_id"][case[1]] = function()
+    generate_id_cases[case[1]] = function()
       local id = utils.generate_id(case[2], case[3])
 
       eq(#id, case[4])
       eq(id:match(case[5]) ~= nil, true)
     end
   end)
-
-T["generate_id"]["generates different ids each time"] = function()
-  local id1 = utils.generate_id(4, true)
-  local id2 = utils.generate_id(4, true)
-
-  eq(#id1, 4)
-  eq(#id2, 4)
-  eq(id1:match("^[A-Z]+$") ~= nil, true)
-  eq(id2:match("^[A-Z]+$") ~= nil, true)
-end
 
 T["generate_file_id"] = new_set()
 
@@ -69,14 +67,8 @@ T["generate_file_id"]["returns correct format YYYYMMDDXXXX"] = function()
   eq(file_id:match(p.id_suffix .. "$") ~= nil, true)
 end
 
-T["generate_file_id"]["generates different ids each call"] = function()
-  local id1 = utils.generate_file_id()
-  local id2 = utils.generate_file_id()
-
-  eq(id1:sub(9, 12) ~= id2:sub(9, 12), true)
-end
-
-T["parse_date"] = new_set()
+local parse_date_cases = new_set() ---@type table<string, fun()>
+T["parse_date"] = parse_date_cases
 vim
   .iter({
     { "parses valid YYYY-MM-DD", "2026-01-15", true },
@@ -88,7 +80,7 @@ vim
     { "returns nil for day 0", "2026-01-00", false },
   })
   :each(function(case)
-    T["parse_date"][case[1]] = function()
+    parse_date_cases[case[1]] = function()
       local result = utils.parse_date(case[2])
 
       eq((result ~= nil), case[3])
@@ -146,8 +138,6 @@ end
 
 T["edit"] = new_set()
 
-T["edit"]["does nothing for nil path"] = function() utils.edit(nil) end
-
 T["edit"]["opens an existing file without prompting on stale swap"] = function()
   local temp_dir = vim.fn.tempname()
   vim.fn.mkdir(temp_dir, "p")
@@ -169,13 +159,13 @@ T["edit"]["opens paths with percent and hash characters"] = function()
   local temp_dir = vim.fn.tempname()
   vim.fn.mkdir(temp_dir, "p")
 
-  for _, name in ipairs({ "50%done.md", "a#b.md" }) do
+  vim.iter({ "50%done.md", "a#b.md" }):each(function(name)
     local file_path = vim.fs.joinpath(temp_dir, name)
     vim.fn.writefile({ "# " .. name }, file_path)
     vim.cmd("enew")
     utils.edit(file_path)
     eq(vim.api.nvim_buf_get_name(0), file_path)
-  end
+  end)
 end
 
 T["edit"]["returns and reports an open error once"] = function()

@@ -5,45 +5,44 @@
 ---@private
 local utils = {}
 
+local replacements = {
+  ["á"] = "a",
+  ["à"] = "a",
+  ["â"] = "a",
+  ["ã"] = "a",
+  ["ä"] = "a",
+  ["å"] = "a",
+  ["é"] = "e",
+  ["è"] = "e",
+  ["ê"] = "e",
+  ["ë"] = "e",
+  ["í"] = "i",
+  ["ì"] = "i",
+  ["î"] = "i",
+  ["ï"] = "i",
+  ["ó"] = "o",
+  ["ò"] = "o",
+  ["ô"] = "o",
+  ["õ"] = "o",
+  ["ö"] = "o",
+  ["ø"] = "o",
+  ["ú"] = "u",
+  ["ù"] = "u",
+  ["û"] = "u",
+  ["ü"] = "u",
+  ["ý"] = "y",
+  ["ÿ"] = "y",
+  ["ñ"] = "n",
+  ["ç"] = "c",
+  ["ß"] = "ss",
+}
+
 --- Normalizes a word by converting it to lowercase, then replacing accented
 --- characters with their unaccented equivalents, and replacing spaces and non-word characters with hyphens.
 ---@param input string The input to normalize.
 ---@return string normalized_string The normalized input.
 utils.normalize = function(input)
-  -- `vim.fn.tolower` folds Unicode, so "Água" becomes "água" before the map.
   local normalized_input = vim.fn.tolower(input)
-
-  local replacements = {
-    ["á"] = "a",
-    ["à"] = "a",
-    ["â"] = "a",
-    ["ã"] = "a",
-    ["ä"] = "a",
-    ["å"] = "a",
-    ["é"] = "e",
-    ["è"] = "e",
-    ["ê"] = "e",
-    ["ë"] = "e",
-    ["í"] = "i",
-    ["ì"] = "i",
-    ["î"] = "i",
-    ["ï"] = "i",
-    ["ó"] = "o",
-    ["ò"] = "o",
-    ["ô"] = "o",
-    ["õ"] = "o",
-    ["ö"] = "o",
-    ["ø"] = "o",
-    ["ú"] = "u",
-    ["ù"] = "u",
-    ["û"] = "u",
-    ["ü"] = "u",
-    ["ý"] = "y",
-    ["ÿ"] = "y",
-    ["ñ"] = "n",
-    ["ç"] = "c",
-    ["ß"] = "ss",
-  }
 
   vim.iter(replacements):each(function(accented, plain) normalized_input = normalized_input:gsub(accented, plain) end)
 
@@ -57,19 +56,19 @@ end
 ---@param sep string The separator to use for splitting the string.
 ---@return string tags A string with tags separated by commas and prefixed with #.
 utils.create_tags = function(str, sep)
-  local tags = vim.iter(string.gmatch(str, "([^" .. sep .. "]+)")):map(function(i) return "#" .. i:gsub("^%s*(.-)%s*$", "%1") end):totable()
+  local tags = vim.iter(string.gmatch(str, "([^" .. sep .. "]+)")):map(function(tag) return "#" .. vim.trim(tag) end):totable()
 
   return table.concat(tags, ", ")
 end
 
 --- Generates a random string of characters or numbers.
----@param n number The length of the string.
+---@param n integer The length of the string.
 ---@param char? boolean If true, generates random uppercase letters; otherwise, generates random numbers.
 ---@return string random_str A string of random characters or numbers.
 utils.generate_id = function(n, char)
   local base = char and 65 or 48
   local offset = char and 25 or 9
-  local chars = {}
+  local chars = {} ---@type string[]
 
   for i = 1, n do
     chars[i] = string.char(math.random(base, base + offset))
@@ -94,13 +93,28 @@ utils.parse_date = function(date_string)
 
   if not y or not m or not d then return nil end
 
-  local time = os.time({ year = y, month = m, day = d })
+  local time = os.time({ year = math.floor(y), month = math.floor(m), day = math.floor(d) })
 
   if not time then return nil end
 
   local t = os.date("*t", time)
 
   if t.year ~= y or t.month ~= m or t.day ~= d then return nil end
+
+  return time
+end
+
+--- Resolve a date string to a time value
+---@param date string | nil Date in YYYY-MM-DD format, or nil for today.
+---@return integer | nil time Unix time, or nil if the date is invalid.
+---@return string | nil error_message Error message, or nil on success.
+---@private
+function utils.resolve_time(date)
+  if not date then return os.time() end
+
+  local time = utils.parse_date(date)
+
+  if not time then return nil, "Invalid date: " .. date .. " (expected YYYY-MM-DD)" end
 
   return time
 end
@@ -128,11 +142,13 @@ utils.write_markdown_file = function(full_path, lines, label, mode)
 
   if written ~= #content or not closed then
     if mode == "wx" then vim.uv.fs_unlink(full_path) end
+
     vim.notify("Failed to write " .. label .. ": incomplete write", vim.log.levels.ERROR)
     return nil, write_code or close_code or "EIO"
   end
 
   err = utils.edit(full_path)
+
   if err ~= nil then return full_path, err end
 
   return full_path
@@ -144,6 +160,7 @@ end
 ---@return string|nil error Directory creation error, or nil on success.
 utils.mkdirp = function(path)
   local stat = vim.uv.fs_stat(path)
+
   if stat and stat.type == "directory" then return false end
 
   local ok, result = pcall(vim.fn.mkdir, path, "p")
@@ -171,25 +188,25 @@ end
 ---    existing buffer and trigger a reload check.
 ---
 ---@param path string|nil File path to open, or nil to do nothing.
----@param lnum number|nil Line number to position the cursor at
+---@param lnum integer|nil Line number to position the cursor at
 ---@return string|nil error Open error, or nil on success.
 utils.edit = function(path, lnum)
   if not path then return end
 
   local bufnr = vim.fn.bufnr(path)
-  local ok, err
-  if bufnr ~= -1 and vim.api.nvim_buf_is_loaded(bufnr) then
-    ok, err = pcall(vim.api.nvim_set_current_buf, bufnr)
-    if ok then pcall(function() vim.cmd("checktime") end) end
-  else
-    -- `nvim_cmd` takes the path literally, so `%`, `#`, and wildcards stay safe.
-    ok, err = pcall(vim.api.nvim_cmd, {
-      cmd = "edit",
-      args = { path },
-      mods = { silent = true },
-      magic = { file = false, bar = false },
-    }, {})
-  end
+  local ok, err = pcall(function()
+    if bufnr ~= -1 and vim.api.nvim_buf_is_loaded(bufnr) then
+      vim.api.nvim_set_current_buf(bufnr)
+      pcall(function() vim.cmd("checktime") end)
+    else
+      vim.api.nvim_cmd({
+        cmd = "edit",
+        args = { path },
+        mods = { silent = true },
+        magic = { file = false, bar = false },
+      }, {})
+    end
+  end)
 
   if not ok then
     vim.notify("Failed to open " .. path .. ": " .. tostring(err), vim.log.levels.ERROR)
@@ -197,15 +214,6 @@ utils.edit = function(path, lnum)
   end
 
   if lnum then pcall(vim.api.nvim_win_set_cursor, 0, { lnum, 0 }) end
-end
-
---- Convert a value to a string.
----@param item any Value to convert.
----@return string text String representation of the value.
-utils.coerce_to_string = function(item)
-  if type(item) == "string" then return item end
-
-  return tostring(item)
 end
 
 return utils

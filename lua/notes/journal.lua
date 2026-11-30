@@ -8,21 +8,6 @@ local utils = require("notes.utils")
 ---@private
 local journal = {}
 
---- Resolve a date string to a time value
----@param date string | nil Date in YYYY-MM-DD format, or nil for today.
----@return integer | nil time Unix time, or nil if the date is invalid.
----@return string | nil error_message Error message, or nil on success.
----@private
-local function resolve_time(date)
-  if not date then return os.time() end
-
-  local time = utils.parse_date(date)
-
-  if not time then return nil, "Invalid date: " .. date .. " (expected YYYY-MM-DD)" end
-
-  return time
-end
-
 --- Build the title and full path for a journal entry
 ---@param time integer Unix time for the entry.
 ---@param journal_path string Journal directory.
@@ -46,13 +31,11 @@ end
 ---@return string | nil error Write error, or nil on success.
 ---@private
 local function write_entry(path, title, tags)
-  local lines = { "# " .. title, "" }
   local all_tags = "#journal"
 
   if tags and tags ~= "" then all_tags = all_tags .. ", " .. utils.create_tags(tags, ",") end
 
-  table.insert(lines, "**Tags:** " .. all_tags)
-  table.insert(lines, "")
+  local lines = { "# " .. title, "", "**Tags:** " .. all_tags, "" }
 
   return utils.write_markdown_file(path, lines, "journal entry", "wx")
 end
@@ -71,7 +54,7 @@ function journal.open(date, tags)
     return nil, err
   end
 
-  local time, err = resolve_time(date)
+  local time, err = utils.resolve_time(date)
 
   if not time then
     err = err or "Invalid journal date"
@@ -88,7 +71,9 @@ function journal.open(date, tags)
 
   local written
   written, err = write_entry(path, title, tags)
+
   if err == "EEXIST" then return path, utils.edit(path) end
+
   return written, err
 end
 

@@ -69,6 +69,7 @@
 --- *notes-pickers*
 ---
 --- `native` uses `vim.ui.select` and prompts for a literal search string.
+--- Both pickers exclude hidden files and hidden directories by default.
 --- `mini` uses mini.pick and provides live grep. Switch with
 --- `require('notes').set_picker('mini')` or `set_picker('native')`.
 ---
@@ -83,6 +84,14 @@
 --- When LTeX is attached, `Pick language` opens the language picker.
 --- Dictionary entries, disabled rules, and hidden false positives use JSON
 --- files in `stdpath('data')/ltex`.
+---
+--- Development ~
+--- *notes-development*
+---
+--- Run `devenv test` to run the checks and tests. The LuaLS hook uses
+--- `.luarc.json` and checks ordinary Lua files, including tests. LuaLS does
+--- not check Lua inside child-process strings. Dynamic values and upstream
+--- metadata also limit its coverage.
 ---
 --- Troubleshooting ~
 --- *notes-health*
@@ -121,7 +130,6 @@ function notes.setup(opts) return config.setup(opts) end
 ---@param path? string Notes directory. Defaults to the configured path.
 function notes.new(path)
   vim.ui.input({ prompt = "Title: " }, function(title)
-    -- nil means the prompt was cancelled, not an empty title.
     if title == nil then return end
 
     vim.ui.input({ prompt = "Tags (comma-separated): " }, function(tags)
@@ -151,6 +159,7 @@ function notes.grep(path) picker.grep(path) end
 function notes.ltex_pick_language()
   local bufnr = vim.api.nvim_get_current_buf()
   local client = vim.lsp.get_clients({ name = "ltex_plus", bufnr = bufnr })[1]
+
   if not client then
     vim.notify("ltex-ls-plus not attached to this buffer", vim.log.levels.WARN)
     return

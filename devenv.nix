@@ -3,7 +3,10 @@
 {
   env = {
     MINI_NVIM = "${pkgs.vimPlugins.mini-nvim}";
-  } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+    NVIM_RUNTIME = "${pkgs.neovim-unwrapped}/share/nvim/runtime";
+    LLS_CHECK_LEVEL = "Hint";
+    LLS_LOG_PATH = "~/.cache/notes.nvim/luals/log";
+    LLS_META_PATH = "~/.cache/notes.nvim/luals/meta";
     LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
   };
 
@@ -20,7 +23,8 @@
     fd
     ltex-ls-plus
     marksman
-  ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.glibcLocales ];
+    glibcLocales
+  ];
 
   enterTest = "nu scripts/test.nu";
 
@@ -29,6 +33,14 @@
     selene.enable = true;
     nufmt.enable = true;
     nu-lint.enable = true;
+    luals = {
+      enable = true;
+      name = "luals";
+      entry = "${pkgs.lua-language-server}/bin/lua-language-server --check=.";
+      language = "system";
+      always_run = true;
+      pass_filenames = false;
+    };
     commitizen = {
       enable = true;
       name = "commitizen";
