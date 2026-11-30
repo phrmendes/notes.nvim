@@ -1,3 +1,8 @@
+## v1.0.1 (2026-11-30)
+### Fixes
+- exclude hidden notes from searches ([fba57c0](https://github.com/phrmendes/notes.nvim/commit/fba57c03e6c9a0dcf46ca09ae781a0d3cac6fab5))
+- protect note and LTeX workflows ([3e79107](https://github.com/phrmendes/notes.nvim/commit/3e791077660a3b5736709ce93846ff8c4e361eba))
+
 ## v1.0.0 (2026-11-25)
 ### Features
 - prepare v1.0.0 release ([85d125e](https://github.com/phrmendes/notes.nvim/commit/85d125e6347590557fdcdcac5648a243e4fd7f69))
