@@ -1,3 +1,7 @@
+## v1.0.2 (2026-11-30)
+### Fixes
+- ignore mini picker choices after window closes ([d8755f4](https://github.com/phrmendes/notes.nvim/commit/d8755f472e25a7c5a9c6ee743e0be592d3979bb9))
+
 ## v1.0.1 (2026-11-30)
 ### Fixes
 - exclude hidden notes from searches ([fba57c0](https://github.com/phrmendes/notes.nvim/commit/fba57c03e6c9a0dcf46ca09ae781a0d3cac6fab5))
