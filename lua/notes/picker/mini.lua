@@ -2,58 +2,59 @@
 
 local mini = {}
 
----@param dir string
----@param on_choice fun(choice: string|nil)
+--- Select a note with mini.pick.
+---@param items string[] Relative note paths to select.
+---@param dir string Directory that contains the notes.
+---@param on_choice fun(choice: string|nil) Receives the selected path, or nil on cancellation.
 mini.files = function(items, dir, on_choice)
-	local ok, pick = pcall(require, "mini.pick")
+  local ok, pick = pcall(require, "mini.pick")
 
-	if not ok then
-		vim.notify("mini.pick not available", vim.log.levels.ERROR)
-		return
-	end
+  if not ok then
+    vim.notify("mini.pick not available", vim.log.levels.ERROR)
+    return
+  end
 
-	local win = vim.api.nvim_get_current_win()
+  local win = vim.api.nvim_get_current_win()
 
-	pick.start({
-		source = {
-			items = items,
-			name = "Notes",
-			cwd = dir,
-			choose = function(item)
-				vim.api.nvim_win_call(win, function() on_choice(item) end)
-			end,
-			show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
-		},
-	})
+  pick.start({
+    source = {
+      items = items,
+      name = "Notes",
+      cwd = dir,
+      choose = function(item)
+        vim.api.nvim_win_call(win, function() on_choice(item) end)
+      end,
+      show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
+    },
+  })
 end
 
----@param dir string
----@param glob string
----@param on_choice fun(choice: string|nil)
+--- Search note text with mini.pick.
+---@param dir string Directory to search.
+---@param glob string File pattern to search.
+---@param on_choice fun(choice: NotesGrepMatch|string|nil) Receives the selected match, text, or nil.
 mini.grep = function(dir, glob, on_choice)
-	local ok, pick = pcall(require, "mini.pick")
+  local ok, pick = pcall(require, "mini.pick")
 
-	if not ok then
-		vim.notify("mini.pick not available", vim.log.levels.ERROR)
-		return
-	end
+  if not ok then
+    vim.notify("mini.pick not available", vim.log.levels.ERROR)
+    return
+  end
 
-	local win = vim.api.nvim_get_current_win()
+  local win = vim.api.nvim_get_current_win()
 
-	pick.builtin.grep_live({ globs = { glob } }, {
-		source = {
-			name = "Search in notes",
-			cwd = dir,
-			choose = function(item)
-				-- grep_live items are "path\0lnum\0col\0text" and the path is
-				-- relative to `cwd`, so rebuild an absolute "path:lnum:" choice.
-				local path, lnum = item:match("^(.-)%z(%d+)%z")
-				local choice = path and (vim.fs.joinpath(dir, path) .. ":" .. lnum .. ":") or item
-				vim.api.nvim_win_call(win, function() on_choice(choice) end)
-			end,
-			show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
-		},
-	})
+  pick.builtin.grep_live({ globs = { glob } }, {
+    source = {
+      name = "Search in notes",
+      cwd = dir,
+      choose = function(item)
+        local path, lnum = item:match("^(.-)%z(%d+)%z")
+        local choice = path and { path = vim.fs.joinpath(dir, path), lnum = tonumber(lnum) } or item
+        vim.api.nvim_win_call(win, function() on_choice(choice) end)
+      end,
+      show = function(buf_id, items_list, query) pick.default_show(buf_id, items_list, query, { show_icons = true }) end,
+    },
+  })
 end
 
 return mini

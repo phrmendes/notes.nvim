@@ -9,9 +9,14 @@
 ---@field lsp NotesLspConfig | nil LSP configuration
 ---@field journal NotesJournalConfig | nil Journal configuration
 
+---@class NotesGrepMatch
+---@field path string
+---@field lnum integer
+---@field text? string
+
 ---@class PickerBackend
 ---@field files fun(items: string[], dir: string, on_choice: fun(choice: string|nil))
----@field grep fun(dir: string, glob: string, on_choice: fun(choice: string|nil))
+---@field grep fun(dir: string, glob: string, on_choice: fun(choice: NotesGrepMatch|string|nil))
 
 ---@class NotesJournalConfig
 ---@field path string | nil

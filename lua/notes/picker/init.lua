@@ -12,25 +12,25 @@ picker.mini = require("notes.picker.mini")
 --- Search for notes (list .md files)
 ---@param dir string | nil Directory to search (defaults to config path)
 function picker.files(dir)
-	local config = require("notes.config")
-	dir = dir or config.path
+  local config = require("notes.config")
+  dir = dir or config.path
 
-	local items = list_md_files(dir)
+  local items = list_md_files(dir)
 
-	get_picker().files(items, dir, function(choice)
-		if choice then choice = vim.fs.joinpath(dir, choice) end
-		on_choice(choice)
-	end)
+  get_picker().files(items, dir, function(choice)
+    if choice then choice = vim.fs.joinpath(dir, choice) end
+    on_choice(choice)
+  end)
 end
 
 --- Grep in notes
 ---@param dir string | nil Directory to search (defaults to config path)
 function picker.grep(dir)
-	local c = require("notes.config")
-	dir = dir or c.path
-	local glob = "*.md"
+  local c = require("notes.config")
+  dir = dir or c.path
+  local glob = "*.md"
 
-	get_picker().grep(dir, glob, on_choice)
+  get_picker().grep(dir, glob, on_choice)
 end
 
 return picker
