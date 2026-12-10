@@ -21,11 +21,12 @@ function picker.files(dir)
   end
 
   local items = list_md_files(dir)
+  local win = vim.api.nvim_get_current_win()
 
   get_picker().files(items, dir, function(choice)
-    if choice then choice = vim.fs.joinpath(dir, choice) end
-
-    on_choice(choice)
+    if not choice or not vim.api.nvim_win_is_valid(win) then return end
+    local path = vim.fs.joinpath(dir, choice)
+    vim.api.nvim_win_call(win, function() on_choice(path) end)
   end)
 end
 
@@ -41,8 +42,12 @@ function picker.grep(dir)
   end
 
   local glob = "*.md"
+  local win = vim.api.nvim_get_current_win()
 
-  get_picker().grep(dir, glob, on_choice)
+  get_picker().grep(dir, glob, function(choice)
+    if not choice or not vim.api.nvim_win_is_valid(win) then return end
+    vim.api.nvim_win_call(win, function() on_choice(choice) end)
+  end)
 end
 
 return picker

@@ -10,10 +10,13 @@ return {
   ---@param client vim.lsp.Client
   on_init = function(client)
     local ops = client.server_capabilities.workspace and client.server_capabilities.workspace.fileOperations
-    vim.iter(ops or {}):each(function(_, spec)
-      vim.iter(spec.filters or {}):each(function(f)
-        if f.pattern and f.pattern.glob == "**/*.{}" then f.pattern.glob = "**/*.{md,markdown}" end
-      end)
-    end)
+    ---@param filter lsp.FileOperationFilter
+    local function fix_filter(filter)
+      if filter.pattern and filter.pattern.glob == "**/*.{}" then filter.pattern.glob = "**/*.{md,markdown}" end
+    end
+    ---@param _ string
+    ---@param spec lsp.FileOperationRegistrationOptions
+    local function fix_operation(_, spec) vim.iter(spec.filters or {}):each(fix_filter) end
+    vim.iter(ops or {}):each(fix_operation)
   end,
 }

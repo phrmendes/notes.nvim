@@ -10,6 +10,11 @@ local orig_ltex_data = nil ---@type NotesLspUtils|nil
 local ltex_test_dir = ""
 local active_ltex_client = nil ---@type NotesTestLtexClient|nil
 
+--- Check whether a notification changes LTeX configuration.
+---@param notification {method: string, params: {settings: NotesJsonObject}}
+---@return boolean
+local function is_configuration(notification) return notification.method == "workspace/didChangeConfiguration" end
+
 --- Load the LTeX configuration.
 ---@return NotesTestLtexConfig
 local function load_ltex()
@@ -33,7 +38,7 @@ end
 local function marksman_globs(ch)
   return ch.lua([[
     local cfg = vim.deepcopy(vim.lsp.config["marksman"])
-    cfg.root_dir = false
+    cfg.root_dir = nil
 
     local id = vim.lsp.start(cfg)
     vim.wait(10000, function()
@@ -317,7 +322,7 @@ T["lsp config"]["document checks preserve arguments and add the buffer URI"] = f
     config.on_attach(client, buf)
     local argument = { custom = "kept" }
     client.commands["_ltex.checkDocument"]({ arguments = { argument } }, { bufnr = buf })
-    return { method = request.method, argument = request.params.arguments[1], original = argument, uri = vim.uri_from_bufnr(buf) }
+    return { method = request.method, argument = request.params.arguments[1], original = argument, uri = vim.uri.from_buf(buf) }
   ]])
 
   assert(type(result) == "table")
@@ -376,7 +381,7 @@ T["lsp config"]["document checks use the requesting client and buffer"] = functi
     assert(vim.wait(3000, function() return attached end))
     first_client:exec_cmd({ title = "Check", command = "_ltex.checkDocument", arguments = {} }, { bufnr = first })
     assert(vim.wait(3000, function() return #requests == 2 end))
-    local answer = { requests = requests, expected = vim.uri_from_bufnr(first) }
+    local answer = { requests = requests, expected = vim.uri.from_buf(first) }
     first_client:stop(true)
     vim.lsp.get_client_by_id(second_id):stop(true)
     return answer
@@ -507,7 +512,7 @@ T["ltex commands"]["addToDictionary sends didChangeConfiguration"] = function()
   local before = #client.notified
   run_ltex("_ltex.addToDictionary", { words = { ["en-US"] = { "testword" } } })
 
-  local after_calls = vim.iter(client.notified):filter(function(n) return n.method == "workspace/didChangeConfiguration" end):totable()
+  local after_calls = vim.iter(client.notified):filter(is_configuration):totable()
 
   eq(#after_calls > before, true)
 end
@@ -519,7 +524,7 @@ T["ltex commands"]["reload_settings does not send languages to ltex"] = function
 
   run_ltex("_ltex.addToDictionary", { words = { ["en-US"] = { "testword" } } })
 
-  local notif = vim.iter(client.notified):filter(function(n) return n.method == "workspace/didChangeConfiguration" end):totable()
+  local notif = vim.iter(client.notified):filter(is_configuration):totable()
 
   eq(notif[1].params.settings.languages, nil)
 end
@@ -530,22 +535,25 @@ vim
     { cmd = "_ltex.hideFalsePositives", arg = "falsePositives", val = "fp-string", msg = "en%-US" },
     { cmd = "_ltex.addToDictionary", arg = "words", val = "testword", msg = "testword" },
   })
-  :each(function(c)
-    T["ltex commands"][string.format("notifies on %s", c.cmd)] = function()
-      local lsp_config = load_ltex()
-      attach(lsp_config)
+  :each(
+    ---@param c {cmd: string, arg: string, val: string, msg: string}
+    function(c)
+      T["ltex commands"][string.format("notifies on %s", c.cmd)] = function()
+        local lsp_config = load_ltex()
+        attach(lsp_config)
 
-      local notified = {}
-      local orig = vim.notify
-      patch(vim, "notify", function(msg, _, _) table.insert(notified, msg) end)
+        local notified = {}
+        local orig = vim.notify
+        patch(vim, "notify", function(msg, _, _) table.insert(notified, msg) end)
 
-      run_ltex(c.cmd, { [c.arg] = { ["en-US"] = { c.val } } })
+        run_ltex(c.cmd, { [c.arg] = { ["en-US"] = { c.val } } })
 
-      patch(vim, "notify", orig)
-      eq(#notified, 1)
-      eq(notified[1]:find(c.msg) ~= nil, true)
+        patch(vim, "notify", orig)
+        eq(#notified, 1)
+        eq(notified[1]:find(c.msg) ~= nil, true)
+      end
     end
-  end)
+  )
 
 T["ltex commands"]["disableRules sends didChangeConfiguration"] = function()
   local lsp_config = load_ltex()
@@ -554,7 +562,7 @@ T["ltex commands"]["disableRules sends didChangeConfiguration"] = function()
   local before = #client.notified
   run_ltex("_ltex.disableRules", { ruleIds = { ["en-US"] = { "RULE_X" } } })
 
-  local after_calls = vim.iter(client.notified):filter(function(n) return n.method == "workspace/didChangeConfiguration" end):totable()
+  local after_calls = vim.iter(client.notified):filter(is_configuration):totable()
 
   eq(#after_calls > before, true)
 end

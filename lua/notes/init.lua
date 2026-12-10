@@ -10,7 +10,6 @@
 --- >lua
 ---   local err = require('notes').setup({
 ---     path = vim.fs.joinpath(vim.env.HOME, 'Documents', 'notes'),
----     picker = 'native',
 ---     journal = { title_format = '%Y-%m-%d' },
 ---     lsp = {
 ---       marksman = { enabled = true },
@@ -25,7 +24,7 @@
 --- Setup returns an error on failure.
 --- All options are optional:
 --- - `path`: notes directory. The default is `~/Documents/notes`.
---- - `picker`: `mini` when mini.pick is available, otherwise `native`.
+--- - `picker`: `native`, `mini`, or a custom backend. The default is `native`.
 --- - `journal.path`: journal directory. The default is `<path>/journal`.
 --- - `journal.title_format`: `os.date` format. The default is `%Y-%m-%d`.
 --- - `lsp.marksman.enabled`: enable Marksman on setup. The default is true.
@@ -39,7 +38,7 @@
 --- Requirements ~
 --- *notes-requirements*
 ---
---- Use Neovim 0.11 or newer. Text search uses `rg` from ripgrep.
+--- Use Neovim 0.13 or newer. Text search uses `rg` from ripgrep.
 --- The `mini` picker requires mini.pick. Marksman and ltex-ls-plus require
 --- their respective executables on PATH.
 ---
@@ -69,9 +68,13 @@
 --- *notes-pickers*
 ---
 --- `native` uses `vim.ui.select` and prompts for a literal search string.
---- Both pickers exclude hidden files and hidden directories by default.
---- `mini` uses mini.pick and provides live grep. Switch with
---- `require('notes').set_picker('mini')` or `set_picker('native')`.
+--- `mini` uses mini.pick and provides live grep. Both exclude hidden files.
+--- Use `require('notes').set_picker('mini')` to select mini.pick.
+--- Set `picker` or call `set_picker()` with a table for a custom backend.
+--- The table needs `files(items, dir, on_choice)` and
+--- `grep(dir, glob, on_choice)` functions. The files callback takes a path
+--- relative to `dir`. The grep callback takes `{ path = ..., lnum = ... }`
+--- with an absolute path. Call either callback with nil to cancel.
 ---
 --- LSP integration ~
 --- *notes-lsp*
@@ -123,7 +126,10 @@ local commands = {
 --- See |notes-setup| for options and defaults.
 ---@param opts? UserConfig Options that override the defaults.
 ---@return string|nil error Setup error, or nil on success.
-function notes.setup(opts) return config.setup(opts) end
+function notes.setup(opts)
+  if vim.fn.has("nvim-0.13") == 0 then return "Neovim 0.13 or newer is required" end
+  return config.setup(opts)
+end
 
 --- Prompt for a title and tags, then create and open a note.
 --- Cancel either prompt to create nothing. An empty title becomes `untitled`.
@@ -169,7 +175,7 @@ function notes.ltex_pick_language()
 end
 
 --- Select the picker for subsequent searches.
----@param name string Picker name: `native` or `mini`.
+---@param name string|PickerBackend Picker name or custom backend.
 ---@return string|nil error Picker load error, or nil on success.
 function notes.set_picker(name) return config.set_picker(name) end
 

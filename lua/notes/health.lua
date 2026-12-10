@@ -17,13 +17,15 @@ local function check_directory(path)
 end
 
 local function check_executables()
-  vim.iter({ "marksman", "ltex-ls-plus" }):each(function(bin)
+  ---@param bin string
+  local function check(bin)
     if vim.fn.executable(bin) == 1 then
       vim.health.ok(string.format("%s found on PATH", bin))
     else
       vim.health.warn(string.format("%s not found on PATH", bin))
     end
-  end)
+  end
+  vim.iter({ "marksman", "ltex-ls-plus" }):each(check)
 end
 
 local function check_ltex_data()
@@ -45,6 +47,11 @@ end
 --- Check the notes.nvim runtime requirements.
 function health.check()
   vim.health.start("notes.nvim")
+  if vim.fn.has("nvim-0.13") == 1 then
+    vim.health.ok("Neovim 0.13 or newer")
+  else
+    vim.health.error("Neovim 0.13 or newer is required")
+  end
 
   local ok, config = pcall(require, "notes.config")
   if not ok then

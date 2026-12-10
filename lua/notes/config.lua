@@ -3,12 +3,10 @@
 local config = {}
 local utils = require("notes.utils")
 
-local default_picker = pcall(require, "mini.pick") and "mini" or "native"
-
 ---@type NotesResolvedConfig
 local defaults = {
   path = vim.env.HOME .. "/Documents/notes",
-  picker = default_picker,
+  picker = "native",
   lsp = { marksman = { enabled = true }, ltex_plus = { enabled = true, language = "en-US", languages = {} } },
   journal = { title_format = "%Y-%m-%d" },
 }
@@ -117,20 +115,28 @@ function config.setup(opts)
   if not merged.lsp then return end
 
   local failure = nil ---@type string|nil
-  vim.iter(servers):each(function(name, setup)
+  ---@param name string
+  ---@param setup fun(opts: boolean|NotesLtexPlusConfig|nil)
+  local function start(name, setup)
     if failure ~= nil then return end
 
     local succeeded, server_err = pcall(setup, merged.lsp[name])
     if not succeeded then failure = tostring(server_err) end
-  end)
+  end
+  vim.iter(servers):each(start)
 
   return failure
 end
 
 --- Swap the active picker at runtime
----@param name string Backend name ("native" or "mini")
+---@param name string|PickerBackend Backend name or custom backend.
 ---@return string|nil error Picker load error, or nil on success.
 function config.set_picker(name)
+  if type(name) == "table" then
+    config.picker = name
+    return
+  end
+
   local ok, picker = pcall(require, "notes.picker")
   if not ok then return tostring(picker) end
 

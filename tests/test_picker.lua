@@ -7,6 +7,25 @@ local child, T = utils.new_child_set()
 
 T["native files"] = new_set()
 
+T["native files"]["opens a note with Neovim's default selector"] = function()
+  local dir = utils.temp_dir()
+  utils.create_note_files(child, dir, { ["note.md"] = "note" })
+  ---@type string
+  local path = child.lua(
+    [[
+    local dir = ...
+    assert(not require("notes").setup({ path = dir, lsp = false }))
+    vim.api.nvim_feedkeys(vim.keycode("1<CR>"), "t", false)
+    require("notes").search()
+    local target = vim.fs.joinpath(dir, "note.md")
+    assert(vim.wait(5000, function() return vim.api.nvim_buf_get_name(0) == target end))
+    return vim.api.nvim_buf_get_name(0)
+  ]],
+    { dir }
+  )
+  eq(path, vim.fs.joinpath(dir, "note.md"))
+end
+
 T["native files"]["lists .md files only"] = function()
   local temp_dir = utils.temp_dir()
 
@@ -43,7 +62,10 @@ T["native files"]["lists notes in subdirectories"] = function()
   local items = utils.mock.select_items(child)
 
   eq(#items, 2)
-  local names = vim.iter(items):map(function(i) return vim.fs.basename(i) end):totable()
+  ---@param path string
+  ---@return string
+  local function basename(path) return vim.fs.basename(path) end
+  local names = vim.iter(items):map(basename):totable()
 
   eq(vim.list_contains(names, "day.md"), true)
 end
@@ -78,7 +100,10 @@ end
 
 T["native files"]["finds deeply nested notes"] = function()
   local dir = utils.temp_dir()
-  local nested = table.concat(vim.iter(vim.fn.range(1, 12)):map(function(n) return "d" .. n end):totable(), "/") .. "/deep.md"
+  ---@param n integer
+  ---@return string
+  local function part(n) return "d" .. n end
+  local nested = table.concat(vim.iter(vim.fn.range(1, 12)):map(part):totable(), "/") .. "/deep.md"
   utils.create_note_files(child, dir, { [nested] = "deep" })
   utils.mock.select(child)
   utils.setup(child, dir, "native")
@@ -134,6 +159,7 @@ T["native files"]["opens a filename containing a numeric colon"] = function()
   child.lua([[vim.ui.select = function(items, _, callback) callback(items[1]) end]])
 
   child.lua(string.format([[require('notes.picker').files(%q)]], temp_dir))
+  child.lua([[local path = ...; assert(vim.wait(1000, function() return vim.api.nvim_buf_get_name(0) == path end))]], { path })
 
   eq(child.lua_get("vim.api.nvim_buf_get_name(0)"), path)
 end
@@ -174,7 +200,7 @@ T["native files"]["opens an asynchronous choice in the original window"] = funct
       vim.ui.select = function(items, _, callback) choose = function() callback(items[1]) end end
       local origin = vim.api.nvim_get_current_win()
       require("notes").search(%q)
-      assert(choose)
+      assert(vim.wait(1000, function() return choose ~= nil end))
       vim.cmd("vnew")
       local other = vim.api.nvim_get_current_win()
       choose()
@@ -198,7 +224,7 @@ T["native files"]["ignores a choice when the original window closes"] = function
       vim.ui.select = function(items, _, callback) choose = function() callback(items[1]) end end
       local origin = vim.api.nvim_get_current_win()
       require("notes").search(%q)
-      assert(choose)
+      assert(vim.wait(1000, function() return choose ~= nil end))
       vim.cmd("vnew")
       local other = vim.api.nvim_get_current_win()
       vim.api.nvim_win_close(origin, true)
@@ -225,7 +251,81 @@ T["native files"]["empty dir shows empty list"] = function()
   eq(#items, 0)
 end
 
+T["native files"]["deferred selection opens in the original window"] = function()
+  ---@type {deferred: boolean, in_original: boolean}
+  local result = child.lua([[
+    local original = vim.api.nvim_get_current_win()
+    local selected, selector_window = false, nil
+    vim.ui.select = function(_, _, callback)
+      selector_window = vim.api.nvim_get_current_win()
+      selected = true
+      callback(nil)
+    end
+    require("notes.picker.native").files({ "note.md" }, "/notes", function() end)
+    local deferred = not selected
+    vim.cmd("vnew")
+    assert(vim.wait(1000, function() return selected end))
+    return { deferred = deferred, in_original = selector_window == original }
+  ]])
+  eq(result, { deferred = true, in_original = true })
+end
+
+T["native files"]["skips selection when the original window closes before it opens"] = function()
+  ---@type integer
+  local calls = child.lua([[
+    local original = vim.api.nvim_get_current_win()
+    local calls, task = 0, nil
+    vim.ui.select = function(_, _, callback) calls = calls + 1; callback(nil) end
+    local run = vim.async.run
+    vim.async.run = function(...) task = run(...); return task end
+    require("notes.picker.native").files({ "note.md" }, "/notes", function() end)
+    vim.async.run = run
+    vim.cmd("vnew")
+    vim.api.nvim_win_close(original, true)
+    task:wait(1000)
+    return calls
+  ]])
+  eq(calls, 0)
+end
+
 T["native grep"] = new_set()
+
+T["native grep"]["deferred input opens in the original window"] = function()
+  ---@type {deferred: boolean, in_original: boolean}
+  local result = child.lua([[
+    local original = vim.api.nvim_get_current_win()
+    local prompted, prompt_window = false, nil
+    vim.ui.input = function(_, callback)
+      prompt_window = vim.api.nvim_get_current_win()
+      prompted = true
+      callback(nil)
+    end
+    require("notes.picker.native").grep("/notes", "*.md", function() end)
+    local deferred = not prompted
+    vim.cmd("vnew")
+    assert(vim.wait(1000, function() return prompted end))
+    return { deferred = deferred, in_original = prompt_window == original }
+  ]])
+  eq(result, { deferred = true, in_original = true })
+end
+
+T["native grep"]["skips input when the original window closes before it opens"] = function()
+  ---@type integer
+  local calls = child.lua([[
+    local original = vim.api.nvim_get_current_win()
+    local calls, task = 0, nil
+    vim.ui.input = function(_, callback) calls = calls + 1; callback(nil) end
+    local run = vim.async.run
+    vim.async.run = function(...) task = run(...); return task end
+    require("notes.picker.native").grep("/notes", "*.md", function() end)
+    vim.async.run = run
+    vim.cmd("vnew")
+    vim.api.nvim_win_close(original, true)
+    task:wait(1000)
+    return calls
+  ]])
+  eq(calls, 0)
+end
 
 T["native grep"]["finds matching file"] = function()
   local temp_dir = utils.temp_dir()
@@ -416,13 +516,16 @@ vim
     { name = "path with non-numeric lnum falls back to bare path", input = "foo.md:notanumber:", expected = { { "edit", "foo.md:notanumber:" } } },
     { name = "rejects line 0", input = "foo.md:0:text", expected = {} },
   })
-  :each(function(case)
-    choice_cases[case.name] = function()
-      local cmds = capture_on_choice(case.input)
+  :each(
+    ---@param case {name: string, input: string|nil, expected: string[][]}
+    function(case)
+      choice_cases[case.name] = function()
+        local cmds = capture_on_choice(case.input)
 
-      eq(cmds, case.expected)
+        eq(cmds, case.expected)
+      end
     end
-  end)
+  )
 
 T["on_choice"]["rejects invalid structured line numbers"] = function()
   ---@type {calls: table[], results: boolean[]}
@@ -503,14 +606,15 @@ T["mini backend"]["live grep excludes hidden notes with real ripgrep"] = functio
     local pick = require("mini.pick")
     pick.setup()
     local items
-    vim.defer_fn(function()
+    vim.async.run(function()
+      vim.async.sleep(100)
       pick.set_picker_query({ "n", "e", "e", "d", "l", "e" })
       vim.wait(5000, function()
         items = pick.get_picker_items()
         return items and #items >= 2
       end, 25)
       pick.stop()
-    end, 100)
+    end):raise_on_error()
     require("notes.picker.mini").grep(dir, "*.md", function() end)
     assert(items, "mini.pick did not return grep results")
     return vim.iter(items):map(function(item) return item:match("^(.-)%z") end):totable()
@@ -556,8 +660,63 @@ T["mini backend"]["grep turns NUL items into path:line: choices"] = function()
   eq(cmd.args[1], expected)
 end
 
+T["native grep"]["runs the input and selection workflow in an async task"] = function()
+  ---@type {tasks: integer, selected: boolean}
+  local result = child.lua([[
+    local async = vim.async
+    local run = async.run
+    local tasks = 0
+    async.run = function(...)
+      tasks = tasks + 1
+      return run(...)
+    end
+    local selected = false
+    vim.ui.input = function(_, callback) callback("needle") end
+    vim.ui.select = function(items, _, callback) callback(items[1]) end
+    vim.system = function(_, _, callback)
+      callback({ code = 0, stdout = "/notes/a.md" .. string.char(0) .. "2:needle\n" })
+      return {}
+    end
+    require("notes.picker.native").grep("/notes", "*.md", function(item) selected = item ~= nil end)
+    assert(vim.wait(1000, function() return selected end))
+    async.run = run
+    return { tasks = tasks, selected = selected }
+  ]])
+  eq(result, { tasks = 2, selected = true })
+end
+
+T["native grep"]["handles a fast process callback safely"] = function()
+  ---@type {calls: integer, fast: boolean, buffer: integer, choice: NotesGrepMatch|nil}
+  local result = child.lua([[
+    local calls, fast, buffer, choice = 0, true, -1, nil
+    vim.ui.input = function(_, callback) callback("needle") end
+    vim.ui.select = function(items, _, callback) callback(items[1]) end
+    vim.system = function(_, _, callback)
+      local timer = assert(vim.uv.new_timer())
+      timer:start(0, 0, function()
+        timer:stop()
+        timer:close()
+        callback({ code = 0, stdout = "/notes/a.md" .. string.char(0) .. "2:needle\n" })
+      end)
+      return {}
+    end
+    require("notes.picker.native").grep("/notes", "*.md", function(value)
+      calls = calls + 1
+      fast = vim.in_fast_event()
+      buffer = vim.api.nvim_get_current_buf()
+      choice = value
+    end)
+    assert(vim.wait(1000, function() return calls == 1 end))
+    return { calls = calls, fast = fast, buffer = buffer, choice = choice }
+  ]])
+  eq(result.calls, 1)
+  eq(result.fast, false)
+  assert(result.buffer > 0)
+  eq(result.choice, { path = "/notes/a.md", lnum = 2, text = "needle" })
+end
+
 T["native grep"]["does not block while ripgrep runs"] = function()
-  ---@type {returned: boolean, selected: NotesGrepMatch[]|nil}
+  ---@type {returned: boolean, pending: boolean, selected: NotesGrepMatch[]|nil}
   local result = child.lua([[
     local finish, selected
     vim.ui.input = function(_, cb) cb("needle") end
@@ -567,28 +726,31 @@ T["native grep"]["does not block while ripgrep runs"] = function()
       return { wait = function() error("grep blocked") end }
     end
     local ok = pcall(require("notes.picker.native").grep, "/notes", "*.md", function() end)
-    if finish then finish({ code = 0, stdout = "/notes/a.md" .. string.char(0) .. "2:needle\n" }) end
-    vim.wait(1000, function() return selected ~= nil end)
-    return { returned = ok, selected = selected }
+    assert(vim.wait(1000, function() return finish ~= nil end))
+    local pending = selected == nil
+    finish({ code = 0, stdout = "/notes/a.md" .. string.char(0) .. "2:needle\n" })
+    assert(vim.wait(1000, function() return selected ~= nil end))
+    return { returned = ok, pending = pending, selected = selected }
   ]])
 
   assert(type(result) == "table")
-  eq(result, { returned = true, selected = { { path = "/notes/a.md", lnum = 2, text = "needle" } } })
+  eq(result, { returned = true, pending = true, selected = { { path = "/notes/a.md", lnum = 2, text = "needle" } } })
 end
 
 T["native grep"]["handles cancellation and process failures"] = function()
   ---@type {calls: integer, messages: string[]}
   local result = child.lua([[
     local grep = require("notes.picker.native").grep
-    local messages, calls = {}, 0
+    local messages, calls, cancelled = {}, 0, false
     vim.notify = function(message) table.insert(messages, message) end
     vim.ui.select = function() error("unexpected picker") end
-    vim.ui.input = function(_, callback) callback(nil) end
+    vim.ui.input = function(_, callback) cancelled = true; callback(nil) end
     vim.system = function()
       calls = calls + 1
       error("unexpected process")
     end
     grep("/notes", "*.md", function() end)
+    assert(vim.wait(1000, function() return cancelled end))
     vim.ui.input = function(_, callback) callback("needle") end
     vim.system = function(_, _, callback)
       calls = calls + 1
@@ -609,6 +771,7 @@ T["native grep"]["handles cancellation and process failures"] = function()
       error("spawn failure")
     end
     grep("/notes", "*.md", function() end)
+    assert(vim.wait(1000, function() return #messages == 3 end))
     return { calls = calls, messages = messages }
   ]])
 
@@ -619,34 +782,66 @@ T["native grep"]["handles cancellation and process failures"] = function()
   eq(result.messages[3]:find("spawn failure", 1, true) ~= nil, true)
 end
 
+T["native grep"]["does not start a search after the original window closes"] = function()
+  ---@type {calls: integer, current: string}
+  local result = child.lua([[
+    local choose, calls = nil, 0
+    vim.ui.input = function(_, callback) choose = callback end
+    vim.system = function(_, _, callback)
+      calls = calls + 1
+      callback({ code = 1 })
+      return {}
+    end
+    local origin = vim.api.nvim_get_current_win()
+    local run, task = vim.async.run
+    vim.async.run = function(...)
+      task = run(...)
+      return task
+    end
+    require("notes.picker.native").grep("/notes", "*.md", function() end)
+    vim.async.run = run
+    assert(vim.wait(1000, function() return choose ~= nil end))
+    vim.cmd("vnew")
+    vim.api.nvim_win_close(origin, true)
+    choose("needle")
+    task:wait(1000)
+    return { calls = calls, current = vim.api.nvim_buf_get_name(0) }
+  ]])
+  eq(result, { calls = 0, current = "" })
+end
+
 T["native grep"]["opens an asynchronous choice in the original window"] = function()
   local dir = utils.temp_dir()
   local path = vim.fs.joinpath(dir, "match.md")
   child.lua(string.format([[vim.fn.writefile({ 'first', 'needle' }, %q)]], path))
-  ---@type {original: string, other: string}
+  ---@type {original: string, other: string, selector_in_original: boolean}
   local result = child.lua(string.format(
     [[
-      local finish
+      local finish, selector_window
       vim.ui.input = function(_, callback) callback("needle") end
-      vim.ui.select = function(items, _, callback) callback(items[1]) end
+      vim.ui.select = function(items, _, callback)
+        selector_window = vim.api.nvim_get_current_win()
+        callback(items[1])
+      end
       vim.system = function(_, _, callback)
         finish = callback
         return {}
       end
       local origin = vim.api.nvim_get_current_win()
       require("notes.picker.native").grep(%q, "*.md", require("notes.picker.utils").on_choice)
+      assert(vim.wait(1000, function() return finish ~= nil end))
       vim.cmd("vnew")
       local other = vim.api.nvim_get_current_win()
       finish({ code = 0, stdout = %q .. string.char(0) .. "2:needle\n" })
-      vim.wait(1000, function() return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(origin)) == %q end)
-      return { original = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(origin)), other = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other)) }
+      assert(vim.wait(1000, function() return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(origin)) == %q end))
+      return { original = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(origin)), other = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other)), selector_in_original = selector_window == origin }
     ]],
     dir,
     path,
     path
   ))
 
-  eq(result, { original = path, other = "" })
+  eq(result, { original = path, other = "", selector_in_original = true })
 end
 
 return T

@@ -21,7 +21,7 @@ if $last.exit_code != 0 {
 
 let product = git diff --name-only $'($last.stdout | str trim)..HEAD'
 | lines
-| where {|path| $PRODUCT | any {|prefix| $path | str starts-with $prefix } }
+| where {|path| $path == 'pkg.json' or ($PRODUCT | any {|prefix| $path | str starts-with $prefix }) }
 
 if ($product | is-empty) {
     $'name=(char nl)' | save --append $env.GITHUB_OUTPUT
@@ -50,7 +50,10 @@ let additions = git diff --name-only
 
 let variables = {
     input: {
-        branch: {repositoryNameWithOwner: $env.GITHUB_REPOSITORY, branchName: $env.GITHUB_REF_NAME}
+        branch: {
+            repositoryNameWithOwner: $env.GITHUB_REPOSITORY
+            branchName: $env.GITHUB_REF_NAME
+        }
         expectedHeadOid: $env.GITHUB_SHA
         message: {headline: $'bump: version ($before) → ($version)'}
         fileChanges: {additions: $additions}

@@ -55,7 +55,7 @@ T["notes lsp code actions"]["language action targets its document and leaves spe
     end))
     local notes_client = assert(vim.lsp.get_client_by_id(notes_id))
     local response = assert(notes_client:request_sync(methods.textDocument_codeAction, {
-      textDocument = { uri = vim.uri_from_bufnr(first) },
+      textDocument = { uri = vim.uri.from_buf(first) },
       range = { start = { line = 0, character = 0 }, ["end"] = { line = 0, character = 0 } },
       context = { diagnostics = {} },
     }, 3000, first))
@@ -81,7 +81,7 @@ T["notes lsp code actions"]["rejects a language action after LTeX detaches"] = f
     vim.lsp.get_clients = function() return {} end
     vim.lsp.start = function() started = true end
     server.handlers[methods.workspace_executeCommand](
-      { command = "notes.pick_language", arguments = { { uri = vim.uri_from_bufnr(0) } } },
+      { command = "notes.pick_language", arguments = { { uri = vim.uri.from_buf(0) } } },
       function(err) response = err end
     )
     return { started = started, code = response and response.code, message = response and response.message }
@@ -277,7 +277,7 @@ T["notes lsp spellcheck toggle"]["detaches the requested buffer and keeps the ot
     local server = require("notes.lsp")
     local methods = vim.lsp.protocol.Methods
     local actions
-    server.handlers[methods.textDocument_codeAction]({ textDocument = { uri = vim.uri_from_bufnr(a) } }, function(_, value) actions = value end)
+    server.handlers[methods.textDocument_codeAction]({ textDocument = { uri = vim.uri.from_buf(a) } }, function(_, value) actions = value end)
     server.handlers[methods.workspace_executeCommand](actions[1].command, function() end)
     return { a = #vim.lsp.get_clients({ name = "ltex_plus", bufnr = a }), b = #vim.lsp.get_clients({ name = "ltex_plus", bufnr = b }) }
   ]])
@@ -320,7 +320,7 @@ T["notes lsp spellcheck toggle"]["starts spellcheck in the requested buffer"] = 
     local server = require("notes.lsp")
     local methods = vim.lsp.protocol.Methods
     local actions
-    server.handlers[methods.textDocument_codeAction]({ textDocument = { uri = vim.uri_from_bufnr(a) } }, function(_, value) actions = value end)
+    server.handlers[methods.textDocument_codeAction]({ textDocument = { uri = vim.uri.from_buf(a) } }, function(_, value) actions = value end)
     server.handlers[methods.workspace_executeCommand](actions[1].command, function() end)
     assert(vim.wait(3000, function() return #vim.lsp.get_clients({ name = "ltex_plus", bufnr = a }) == 1 end))
     return { a = #vim.lsp.get_clients({ name = "ltex_plus", bufnr = a }), b = #vim.lsp.get_clients({ name = "ltex_plus", bufnr = b }) }
@@ -333,11 +333,11 @@ T["notes lsp spellcheck toggle"]["starts ltex for the current buffer"] = functio
   local notes_lsp = load_notes_lsp()
   local started = {}
   local get_clients, start = vim.lsp.get_clients, vim.lsp.start
-  local config = vim.lsp.config.ltex_plus
+  local config = vim.lsp.config
   local current_buf = vim.api.nvim_get_current_buf
 
   patch(vim.lsp, "get_clients", function() return {} end)
-  patch(vim.lsp.config, "ltex_plus", { cmd = { "ltex-ls-plus" } })
+  patch(vim.lsp, "config", { ltex_plus = { cmd = { "ltex-ls-plus" } } })
   patch(vim.lsp, "start", function(_, opts) table.insert(started, opts.bufnr) end)
   patch(vim.api, "nvim_get_current_buf", function() return 9 end)
 
@@ -345,7 +345,7 @@ T["notes lsp spellcheck toggle"]["starts ltex for the current buffer"] = functio
 
   patch(vim.api, "nvim_get_current_buf", current_buf)
   patch(vim.lsp, "start", start)
-  patch(vim.lsp.config, "ltex_plus", config)
+  patch(vim.lsp, "config", config)
   patch(vim.lsp, "get_clients", get_clients)
 
   eq(started, { 9 })
@@ -361,7 +361,10 @@ T["notes lsp code actions"]["returns Pick language when ltex is attached"] = fun
   ]])
   assert(type(captured) == "table")
   eq(#captured, 2)
-  local titles = vim.iter(captured):map(function(action) return action.title end):totable()
+  ---@param action lsp.CodeAction
+  ---@return string
+  local function title(action) return action.title end
+  local titles = vim.iter(captured):map(title):totable()
   eq(vim.list_contains(titles, "Pick language"), true)
   eq(vim.list_contains(titles, "Disable spellcheck (current: enabled)"), true)
 end

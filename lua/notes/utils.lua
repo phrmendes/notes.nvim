@@ -44,7 +44,10 @@ local replacements = {
 utils.normalize = function(input)
   local normalized_input = vim.fn.tolower(input)
 
-  vim.iter(replacements):each(function(accented, plain) normalized_input = normalized_input:gsub(accented, plain) end)
+  ---@param accented string
+  ---@param plain string
+  local function replace(accented, plain) normalized_input = normalized_input:gsub(accented, plain) end
+  vim.iter(replacements):each(replace)
 
   normalized_input = normalized_input:gsub("[^%w%s]", ""):gsub("%s+", "-")
 
@@ -56,7 +59,10 @@ end
 ---@param sep string The separator to use for splitting the string.
 ---@return string tags A string with tags separated by commas and prefixed with #.
 utils.create_tags = function(str, sep)
-  local tags = vim.iter(string.gmatch(str, "([^" .. sep .. "]+)")):map(function(tag) return "#" .. vim.trim(tag) end):totable()
+  ---@param tag string
+  ---@return string
+  local function format(tag) return "#" .. vim.trim(tag) end
+  local tags = vim.iter(string.gmatch(str, "([^" .. sep .. "]+)")):map(format):totable()
 
   return table.concat(tags, ", ")
 end

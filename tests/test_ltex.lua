@@ -232,12 +232,14 @@ vim
     { command = "_ltex.disableRules", key = "ruleIds" },
     { command = "_ltex.hideFalsePositives", key = "falsePositives" },
   })
-  :each(function(case)
-    validation_cases["rejects mixed valid and invalid entries for " .. case.command] = function()
-      local root = utils.temp_dir()
-      ---@type {messages: string[], notifications: integer, files: string[]}
-      local result = child.lua(
-        [[
+  :each(
+    ---@param case {command: string, key: string}
+    function(case)
+      validation_cases["rejects mixed valid and invalid entries for " .. case.command] = function()
+        local root = utils.temp_dir()
+        ---@type {messages: string[], notifications: integer, files: string[]}
+        local result = child.lua(
+          [[
       local root, command, key = ...
       local original = vim.fn.stdpath
       vim.fn.stdpath = function(name) return name == "data" and root or original(name) end
@@ -256,13 +258,14 @@ vim
       local dir = vim.fs.joinpath(root, "ltex")
       return { messages = messages, notifications = notifications, files = vim.uv.fs_stat(dir) and vim.iter(vim.fs.dir(dir)):totable() or {} }
     ]],
-        { root, case.command, case.key }
-      )
-      eq(#result.messages, 1)
-      eq(result.notifications, 0)
-      eq(result.files, {})
+          { root, case.command, case.key }
+        )
+        eq(#result.messages, 1)
+        eq(result.notifications, 0)
+        eq(result.files, {})
+      end
     end
-  end)
+  )
 
 T["LTeX cleanup failures do not replace the write error"] = function()
   local root = utils.temp_dir()

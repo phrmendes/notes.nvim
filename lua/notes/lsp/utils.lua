@@ -54,7 +54,7 @@ function utils.command_buffer(arguments)
   local uri = rawget(argument, "uri")
   if uri ~= nil and type(uri) ~= "string" then return end
 
-  return uri and uri ~= "" and vim.uri_to_bufnr(uri) or vim.api.nvim_get_current_buf()
+  return uri and uri ~= "" and vim.uri.to_buf(uri) or vim.api.nvim_get_current_buf()
 end
 
 ---@param command lsp.Command

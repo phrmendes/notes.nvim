@@ -1,5 +1,6 @@
-vim.opt.runtimepath:prepend(vim.uv.cwd())
-package.path = vim.fs.joinpath(vim.uv.cwd(), "lua", "?.lua") .. ";" .. vim.fs.joinpath(vim.uv.cwd(), "lua", "?", "init.lua") .. ";" .. package.path
+local root = assert(vim.uv.cwd())
+vim.opt.runtimepath:prepend(root)
+package.path = vim.fs.joinpath(root, "lua", "?.lua") .. ";" .. vim.fs.joinpath(root, "lua", "?", "init.lua") .. ";" .. package.path
 
 local mini = vim.env.MINI_NVIM ---@type string|nil
 if not mini or mini == "" then error("MINI_NVIM is not set. Run this config inside devenv.") end

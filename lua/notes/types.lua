@@ -11,7 +11,7 @@
 
 ---@class UserConfig
 ---@field path? string Path to the notes directory
----@field picker? NotesPickerName Picker backend name
+---@field picker? NotesPickerName|PickerBackend Picker backend name or custom backend
 ---@field lsp? false|NotesLspConfig LSP configuration
 ---@field journal? NotesJournalConfig Journal configuration
 
@@ -78,6 +78,6 @@
 
 ---@class NotesResolvedConfig
 ---@field path string
----@field picker NotesPickerName
+---@field picker NotesPickerName|PickerBackend
 ---@field journal NotesJournalConfig
 ---@field lsp false|NotesLspConfig

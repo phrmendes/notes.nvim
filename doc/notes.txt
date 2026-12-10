@@ -12,7 +12,6 @@ Call setup once at startup:
 >lua
   local err = require('notes').setup({
     path = vim.fs.joinpath(vim.env.HOME, 'Documents', 'notes'),
-    picker = 'native',
     journal = { title_format = '%Y-%m-%d' },
     lsp = {
       marksman = { enabled = true },
@@ -27,7 +26,7 @@ Call setup once at startup:
 Setup returns an error on failure.
 All options are optional:
 - `path`: notes directory. The default is `~/Documents/notes`.
-- `picker`: `mini` when mini.pick is available, otherwise `native`.
+- `picker`: `native`, `mini`, or a custom backend. The default is `native`.
 - `journal.path`: journal directory. The default is `<path>/journal`.
 - `journal.title_format`: `os.date` format. The default is `%Y-%m-%d`.
 - `lsp.marksman.enabled`: enable Marksman on setup. The default is true.
@@ -41,7 +40,7 @@ skip both. Setup does not start LTeX. See |notes-lsp|.
 Requirements ~
 *notes-requirements*
 
-Use Neovim 0.11 or newer. Text search uses `rg` from ripgrep.
+Use Neovim 0.13 or newer. Text search uses `rg` from ripgrep.
 The `mini` picker requires mini.pick. Marksman and ltex-ls-plus require
 their respective executables on PATH.
 
@@ -71,9 +70,13 @@ Pickers ~
 *notes-pickers*
 
 `native` uses `vim.ui.select` and prompts for a literal search string.
-Both pickers exclude hidden files and hidden directories by default.
-`mini` uses mini.pick and provides live grep. Switch with
-`require('notes').set_picker('mini')` or `set_picker('native')`.
+`mini` uses mini.pick and provides live grep. Both exclude hidden files.
+Use `require('notes').set_picker('mini')` to select mini.pick.
+Set `picker` or call `set_picker()` with a table for a custom backend.
+The table needs `files(items, dir, on_choice)` and
+`grep(dir, glob, on_choice)` functions. The files callback takes a path
+relative to `dir`. The grep callback takes `{ path = ..., lnum = ... }`
+with an absolute path. Call either callback with nil to cancel.
 
 LSP integration ~
 *notes-lsp*
@@ -158,7 +161,7 @@ Open the LTeX language picker when its command is available.
                            `notes.set_picker`({name})
 Select the picker for subsequent searches.
 Parameters ~
-{name} `(string)` Picker name: `native` or `mini`.
+{name} `(string|PickerBackend)` Picker name or custom backend.
 Return ~
 `(string|nil)` error Picker load error, or nil on success.
 

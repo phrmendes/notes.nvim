@@ -45,13 +45,19 @@ utils.read_file = function(child, file_path) return child.lua_get(string.format(
 ---@param dir string
 ---@param files table<string, string> filename -> content
 utils.create_note_files = function(child, dir, files)
-  vim.iter(files):each(function(filename, content)
+  ---@param filename string
+  ---@param content string
+  local function create(filename, content)
     local full_path = vim.fs.joinpath(dir, filename)
     vim.fn.mkdir(vim.fs.dirname(full_path), "p")
-    local content_table = vim.iter(vim.split(content, "\n")):map(function(line) return string.format("%q", line) end):totable()
+    ---@param line string
+    ---@return string
+    local function quote(line) return string.format("%q", line) end
+    local content_table = vim.iter(vim.split(content, "\n")):map(quote):totable()
 
     child.lua(string.format("vim.fn.writefile({ %s }, %q)", table.concat(content_table, ", "), full_path))
-  end)
+  end
+  vim.iter(files):each(create)
 end
 
 --- Creates a child Neovim process with a test set pre-configured
@@ -65,7 +71,9 @@ utils.new_child_set = function()
     hooks = {
       pre_case = function() child.restart({ "-u", "scripts/init.lua" }) end,
       post_case = function()
-        vim.iter(temp_dirs):each(function(dir) vim.fn.delete(dir, "rf") end)
+        ---@param dir string
+        local function remove(dir) vim.fn.delete(dir, "rf") end
+        vim.iter(temp_dirs):each(remove)
         temp_dirs = {}
       end,
       post_once = function() child.stop() end,
@@ -109,7 +117,10 @@ function utils.mock.input(child, response) utils.mock.sequential_input(child, { 
 ---@param child MiniTest.child
 ---@param responses string[]
 function utils.mock.sequential_input(child, responses)
-  local quoted = vim.iter(responses):map(function(response) return string.format("%q", response) end):totable()
+  ---@param response string
+  ---@return string
+  local function quote(response) return string.format("%q", response) end
+  local quoted = vim.iter(responses):map(quote):totable()
 
   child.lua(string.format(
     [[

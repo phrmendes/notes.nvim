@@ -14,11 +14,13 @@ utils.list_md_files = function(dir)
     depth = 2147483647,
     skip = function(path) return not vim.startswith(vim.fs.basename(path), ".") end,
   })
-  local items = vim
-    .iter(files)
-    :filter(function(path, kind) return kind == "file" and not vim.startswith(vim.fs.basename(path), ".") and vim.endswith(path, ".md") end)
-    :map(function(path) return path end)
-    :totable()
+  ---@param path string
+  ---@param kind string
+  local function visible(path, kind) return kind == "file" and not vim.startswith(vim.fs.basename(path), ".") and vim.endswith(path, ".md") end
+  ---@param path string
+  ---@return string
+  local function relative(path) return path end
+  local items = vim.iter(files):filter(visible):map(relative):totable()
   table.sort(items)
 
   return items
@@ -50,52 +52,79 @@ end
 ---@param output string
 ---@return NotesGrepMatch[]
 local function parse_matches(output)
-  return vim
-    .iter(vim.gsplit(output, "\n", { plain = true, trimempty = true }))
-    :map(function(line)
-      local path, lnum, text = line:match("^(.-)%z(%d+):(.*)$") ---@type string|nil, string|nil, string|nil
-      local number = utils.line_number(lnum)
+  ---@param line string
+  ---@return NotesGrepMatch|nil
+  local function parse(line)
+    local path, lnum, text = line:match("^(.-)%z(%d+):(.*)$") ---@type string|nil, string|nil, string|nil
+    local number = utils.line_number(lnum)
 
-      if path and number and text then return { path = path, lnum = number, text = text } end
-    end)
-    :totable()
+    if path and number and text then return { path = path, lnum = number, text = text } end
+    return nil
+  end
+  return vim.iter(vim.gsplit(output, "\n", { plain = true, trimempty = true })):map(parse):totable()
 end
 
 --- Run ripgrep and deliver parsed lines.
 ---@param dir string Directory to search.
 ---@param glob string File pattern to search.
 ---@param pattern string|nil Literal search text, or nil to cancel.
----@param callback fun(matches: NotesGrepMatch[]) Receives the parsed matches.
+---@param callback fun(matches: NotesGrepMatch[]|nil) Receives matches, or nil when no search completes.
 utils.rg = function(dir, glob, pattern, callback)
-  if not pattern or pattern == "" then return end
+  if not pattern or pattern == "" then return callback(nil) end
 
   local command = { "rg", "-n", "--with-filename", "--null", "--no-heading", "-F", "--color=never", "--glob", glob, "--glob", "!**/.*", "--", pattern, dir }
-  local ok, err = pcall(
-    vim.system,
-    command,
-    { text = true },
-    vim.schedule_wrap(function(obj)
-      if obj.code == 1 then
-        vim.notify("No matches found", vim.log.levels.INFO)
-        return
+
+  vim.async
+    .run(
+      ---@return nil
+      function()
+        local result = nil ---@type vim.SystemCompleted|nil
+        local failure = nil ---@type string|nil
+        vim.async.await(
+          ---@param done fun(success: boolean)
+          function(done)
+            local ok, err = pcall(vim.system, command, { text = true }, function(value)
+              result = value
+              done(true)
+            end)
+            if not ok then
+              failure = tostring(err)
+              done(true)
+            end
+          end
+        )
+        if failure then
+          vim.notify("Grep failed: " .. failure, vim.log.levels.ERROR)
+          callback(nil)
+          return nil
+        end
+
+        vim.async.sleep(0)
+        result = assert(result)
+        if result.code == 1 then
+          vim.notify("No matches found", vim.log.levels.INFO)
+          callback(nil)
+          return nil
+        end
+
+        if result.code ~= 0 then
+          vim.notify("Grep failed: exit code " .. result.code, vim.log.levels.ERROR)
+          callback(nil)
+          return nil
+        end
+
+        local items = parse_matches(result.stdout or "")
+        if #items == 0 then
+          vim.notify("No matches found", vim.log.levels.INFO)
+          callback(nil)
+          return nil
+        end
+
+        callback(items)
+        return nil
       end
-
-      if obj.code ~= 0 then
-        vim.notify("Grep failed: exit code " .. obj.code, vim.log.levels.ERROR)
-        return
-      end
-
-      local items = parse_matches(obj.stdout or "")
-      if #items == 0 then
-        vim.notify("No matches found", vim.log.levels.INFO)
-        return
-      end
-
-      callback(items)
-    end)
-  )
-
-  if not ok then vim.notify("Grep failed: " .. tostring(err), vim.log.levels.ERROR) end
+    )
+    :raise_on_error()
 end
 
 --- Resolve the active picker or fall back to native

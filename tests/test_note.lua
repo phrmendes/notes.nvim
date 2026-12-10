@@ -64,21 +64,24 @@ local cases = {
   },
 }
 
-vim.iter(cases):each(function(case)
-  create_cases[case.name] = function()
-    local temp_dir = utils.temp_dir()
-    utils.setup(child, temp_dir)
-    create_note(case.title, case.tags, temp_dir)
+vim.iter(cases):each(
+  ---@param case {name: string, title: string, tags?: string, check: fun(files: string[], content: string[], dir: string)}
+  function(case)
+    create_cases[case.name] = function()
+      local temp_dir = utils.temp_dir()
+      utils.setup(child, temp_dir)
+      create_note(case.title, case.tags, temp_dir)
 
-    local files = get_files(temp_dir)
+      local files = get_files(temp_dir)
 
-    eq(#files, 1)
-    utils.assert_file_exists(child, files[1])
+      eq(#files, 1)
+      utils.assert_file_exists(child, files[1])
 
-    local content = utils.read_file(child, files[1])
-    case.check(files, content, temp_dir)
+      local content = utils.read_file(child, files[1])
+      case.check(files, content, temp_dir)
+    end
   end
-end)
+)
 
 T["create"]["returns a directory error and reports it once"] = function()
   local temp_dir = utils.temp_dir()

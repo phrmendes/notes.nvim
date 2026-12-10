@@ -6,12 +6,105 @@ local child, T = utils.new_child_set()
 
 T["set_picker"] = new_set()
 
-T["set_picker"]["default is auto-detected"] = function()
+T["set_picker"]["defaults to the native picker when mini.pick exists"] = function()
   local temp_dir = utils.temp_dir()
 
   utils.setup(child, temp_dir)
 
-  eq(child.lua_get([[require("notes.config").picker == require("notes.picker").mini]]), true)
+  eq(child.lua_get([[require("notes.config").picker == require("notes.picker").native]]), true)
+end
+
+T["set_picker"]["accepts a custom backend and preserves the original window"] = function()
+  local dir = utils.temp_dir()
+  utils.create_note_files(child, dir, { ["note.md"] = "custom note" })
+  ---@type {setup: string|userdata, first: string, second: string, grep: string}
+  local result = child.lua(
+    [[
+    local dir = ...
+    local choice
+    local custom = {
+      files = function(items, root, callback)
+        assert(root == dir and items[1] == "note.md")
+        choice = function() callback(items[1]) end
+      end,
+      grep = function(root, glob, callback)
+        assert(root == dir and glob == "*.md")
+        choice = function() callback({ path = root .. "/note.md", lnum = 1 }) end
+      end,
+    }
+    vim.ui.select = function() error("custom backend was not used") end
+    local notes = require("notes")
+    local err = notes.setup({ path = dir, picker = custom, lsp = false })
+    if err then return { setup = err, first = "", second = "", grep = "" } end
+    local origin = vim.api.nvim_get_current_win()
+    notes.search()
+    assert(choice)
+    vim.cmd("vnew")
+    local other = vim.api.nvim_get_current_win()
+    choice()
+    local first = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(origin))
+    local second = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other))
+    assert(not notes.set_picker(custom))
+    vim.api.nvim_set_current_win(origin)
+    notes.grep()
+    assert(choice)
+    choice()
+    return { setup = vim.NIL, first = first, second = second, grep = vim.api.nvim_buf_get_name(0) }
+  ]],
+    { dir }
+  )
+  eq(result.setup, vim.NIL)
+  eq(result.first, vim.fs.joinpath(dir, "note.md"))
+  eq(result.second, "")
+  eq(result.grep, vim.fs.joinpath(dir, "note.md"))
+end
+
+T["set_picker"]["handles a cancelled custom choice"] = function()
+  local dir = utils.temp_dir()
+  utils.create_note_files(child, dir, { ["note.md"] = "note" })
+  ---@type {ok: boolean, current: string}
+  local result = child.lua(
+    [[
+    local dir = ...
+    local custom = {
+      files = function(_, _, callback) callback(nil) end,
+      grep = function(_, _, callback) callback(nil) end,
+    }
+    assert(not require("notes").setup({ path = dir, picker = custom, lsp = false }))
+    local ok = pcall(function()
+      require("notes").search()
+      require("notes").grep()
+    end)
+    return { ok = ok, current = vim.api.nvim_buf_get_name(0) }
+  ]],
+    { dir }
+  )
+  eq(result, { ok = true, current = "" })
+end
+
+T["set_picker"]["ignores a custom choice after its window closes"] = function()
+  local dir = utils.temp_dir()
+  utils.create_note_files(child, dir, { ["note.md"] = "note" })
+  ---@type {ok: boolean, current: string}
+  local result = child.lua(
+    [[
+    local dir = ...
+    local choice
+    local custom = {
+      files = function(items, _, callback) choice = function() callback(items[1]) end end,
+      grep = function() end,
+    }
+    assert(not require("notes").setup({ path = dir, picker = custom, lsp = false }))
+    local origin = vim.api.nvim_get_current_win()
+    require("notes").search()
+    vim.cmd("vnew")
+    vim.api.nvim_win_close(origin, true)
+    local ok = pcall(choice)
+    return { ok = ok, current = vim.api.nvim_buf_get_name(0) }
+  ]],
+    { dir }
+  )
+  eq(result, { ok = true, current = "" })
 end
 
 T["set_picker"]["returns picker load errors and keeps the current picker"] = function()

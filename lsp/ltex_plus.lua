@@ -93,7 +93,10 @@ local function pick_language(client, settings, bufnr)
     return
   end
 
-  local items = vim.iter(langs):map(function(lang) return lang == settings.language and lang .. marker or lang end):totable()
+  ---@param lang string
+  ---@return string
+  local function label(lang) return lang == settings.language and lang .. marker or lang end
+  local items = vim.iter(langs):map(label):totable()
 
   ---@param choice string|nil
   local function on_choice(choice)
@@ -120,7 +123,7 @@ local function check_document(client, bufnr, command)
   local params = command.arguments and command.arguments[1] or {}
   if type(params) ~= "table" then params = {} end
 
-  rawset(params, "uri", rawget(params, "uri") or vim.uri_from_bufnr(bufnr))
+  rawset(params, "uri", rawget(params, "uri") or vim.uri.from_buf(bufnr))
   client:request("workspace/executeCommand", { command = "_ltex.checkDocument", arguments = { params } })
 end
 
@@ -138,9 +141,12 @@ local function persist(category, lang, items, settings)
 
   local updated = vim.deepcopy(data)
 
-  vim.iter(pairs(settings[category] or {})):each(function(language, values)
+  ---@param language string
+  ---@param values string[]
+  local function retain(language, values)
     if updated[language] == nil then updated[language] = vim.deepcopy(values) end
-  end)
+  end
+  vim.iter(pairs(settings[category] or {})):each(retain)
 
   local existing = updated[lang] or {}
   vim.list_extend(existing, items)
@@ -171,7 +177,9 @@ local function apply_command(client, settings, spec, command)
 
   local changed = false
 
-  vim.iter(entries):each(function(lang, items)
+  ---@param lang string
+  ---@param items string[]
+  local function save(lang, items)
     local err = persist(spec.setting, lang, items, settings)
     if err ~= nil then
       vim.notify("Failed to save LTeX " .. spec.setting .. ": " .. tostring(err), vim.log.levels.ERROR)
@@ -179,7 +187,8 @@ local function apply_command(client, settings, spec, command)
     end
     changed = true
     notify(spec.msg, lang, items)
-  end)
+  end
+  vim.iter(entries):each(save)
 
   if changed then reload_settings(client, settings) end
 end
@@ -196,18 +205,23 @@ local function make_commands(client)
   local lang_list = settings.notes_languages or settings.languages or {}
 
   local persisted = ltex_data.read_ltex_data()
-  vim.iter(lang_list):each(function(lang)
+  ---@param lang string
+  local function load_language(lang)
     settings.dictionary[lang] = persisted.dictionary[lang] or {}
     settings.disabledRules[lang] = persisted.disabledRules[lang] or {}
     settings.hiddenFalsePositives[lang] = persisted.hiddenFalsePositives[lang] or {}
-  end)
+  end
+  vim.iter(lang_list):each(load_language)
 
   local commands = {} ---@type table<string, fun(command: lsp.Command, context: lsp.HandlerContext)>
 
-  vim.iter(specs):each(function(cmd, spec)
+  ---@param cmd string
+  ---@param spec LtexPersistSpec
+  local function register(cmd, spec)
     ---@param command lsp.Command LTeX command containing items to persist.
     commands[cmd] = function(command) apply_command(client, settings, spec, command) end
-  end)
+  end
+  vim.iter(specs):each(register)
 
   ---@param _ lsp.Command Command to execute.
   ---@param context lsp.HandlerContext Context for the command.
@@ -233,7 +247,10 @@ return {
     end
 
     client.commands = client.commands or {}
-    vim.iter(commands):each(function(cmd, handler) client.commands[cmd] = handler end)
+    ---@param cmd string
+    ---@param handler fun(command: lsp.Command, context: lsp.HandlerContext)
+    local function register(cmd, handler) client.commands[cmd] = handler end
+    vim.iter(commands):each(register)
   end,
   settings = {
     ltex = {

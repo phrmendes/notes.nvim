@@ -16,27 +16,28 @@ local lsp = { handlers = {} }
 --- @param buf integer Buffer to attach to the server.
 --- @return integer? client_id Client ID, or nil if the server does not start.
 function lsp.start(buf)
-  return vim.lsp.start({
-    name = "notes",
-    cmd = function(dispatchers)
-      local closing = false
+  ---@param dispatchers vim.lsp.rpc.Dispatchers
+  ---@return notes.lsp.Server
+  local function server(dispatchers)
+    local closing = false
 
-      return {
-        request = function(method, params, callback) return utils.dispatch(lsp.handlers, method, params, callback) end,
-        notify = function(method, params)
-          if method == Methods.exit then
-            closing = true
-            dispatchers.on_exit(0, 15)
-            return true
-          end
+    return {
+      request = function(method, params, callback) return utils.dispatch(lsp.handlers, method, params, callback) end,
+      notify = function(method, params)
+        if method == Methods.exit then
+          closing = true
+          dispatchers.on_exit(0, 15)
+          return true
+        end
 
-          return utils.dispatch(lsp.handlers, method, params)
-        end,
-        is_closing = function() return closing end,
-        terminate = function() closing = true end,
-      }
-    end,
-  }, { bufnr = buf, silent = true })
+        return utils.dispatch(lsp.handlers, method, params)
+      end,
+      is_closing = function() return closing end,
+      terminate = function() closing = true end,
+    }
+  end
+
+  return vim.lsp.start({ name = "notes", cmd = server }, { bufnr = buf, silent = true })
 end
 
 --- Return the notes server capabilities.
@@ -58,7 +59,7 @@ end
 --- @param callback fun(err?: lsp.ResponseError, result: lsp.CodeAction[]) Receives the available code actions.
 lsp.handlers[Methods.textDocument_codeAction] = function(params, callback)
   local uri = params.textDocument and params.textDocument.uri
-  local bufnr = uri and uri ~= "" and vim.uri_to_bufnr(uri) or vim.api.nvim_get_current_buf()
+  local bufnr = uri and uri ~= "" and vim.uri.to_buf(uri) or vim.api.nvim_get_current_buf()
   local ltex_attached = #vim.lsp.get_clients({ name = "ltex_plus", bufnr = bufnr }) > 0
   local title = ltex_attached and "Disable spellcheck (current: enabled)" or "Enable spellcheck (current: disabled)"
 

@@ -100,27 +100,30 @@ local cases = {
   },
 }
 
-vim.iter(cases):each(function(case)
-  journal_cases[case.name] = function()
-    local temp_dir = utils.temp_dir()
+vim.iter(cases):each(
+  ---@param case {name: string, date?: string, tags?: string, title_format?: string, expected_filename: string, expected_heading: string, expected_tags: string}
+  function(case)
+    journal_cases[case.name] = function()
+      local temp_dir = utils.temp_dir()
 
-    utils.setup(child, temp_dir)
-    open_journal(case.date, case.tags, case.title_format, temp_dir)
+      utils.setup(child, temp_dir)
+      open_journal(case.date, case.tags, case.title_format, temp_dir)
 
-    local journal_dir = utils.journal_glob(child, temp_dir)
+      local journal_dir = utils.journal_glob(child, temp_dir)
 
-    eq(#journal_dir, 1)
+      eq(#journal_dir, 1)
 
-    local filename = vim.fs.basename(journal_dir[1])
+      local filename = vim.fs.basename(journal_dir[1])
 
-    eq(filename, case.expected_filename)
+      eq(filename, case.expected_filename)
 
-    local content = utils.read_file(child, journal_dir[1])
+      local content = utils.read_file(child, journal_dir[1])
 
-    eq(content[1], case.expected_heading)
-    eq(content[3], case.expected_tags)
+      eq(content[1], case.expected_heading)
+      eq(content[3], case.expected_tags)
+    end
   end
-end)
+)
 
 T["journal"]["opens existing entry without creating duplicate"] = function()
   local temp_dir = utils.temp_dir()
