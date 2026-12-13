@@ -1,3 +1,7 @@
+## v2.0.0 (2026-12-13)
+### Features
+- require Neovim 0.13 and default to native picker ([57314fb](https://github.com/phrmendes/notes.nvim/commit/57314fbc6891073f24589c1bd1b1290aedd73af8))
+
 ## v1.0.2 (2026-11-30)
 ### Fixes
 - ignore mini picker choices after window closes ([d8755f4](https://github.com/phrmendes/notes.nvim/commit/d8755f472e25a7c5a9c6ee743e0be592d3979bb9))
